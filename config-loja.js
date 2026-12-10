@@ -1,8 +1,8 @@
-/*
- * config-loja.js · Prumo (versão loja)
- * © 2026 Adilton Andre · Todos os direitos reservados.
+﻿/*
+ * config-loja.js Â· Prumo (versÃ£o loja)
+ * Â© 2026 Adilton Andre Â· Todos os direitos reservados.
  *
- * ÚNICO arquivo que você precisa editar antes de publicar:
+ * ÃšNICO arquivo que vocÃª precisa editar antes de publicar:
  * cole aqui o "ID do cliente" OAuth criado no Google Cloud (veja PUBLICAR-LOJA.md, passo 2).
  */
 window.PRUMO_LOJA = {

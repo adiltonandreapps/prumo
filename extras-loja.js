@@ -24,6 +24,9 @@
       bloco.innerHTML = `<div class="painel-cab"><h3><i class="bi bi-google"></i> Conta Google</h3></div>
         <div class="ajuste"><div><b>${UI.esc(D.email || 'Conectado')}</b><small>Seus dados ficam na planilha "Prumo – Finanças" do seu Google Drive</small></div>
           <button class="btn btn-suave" id="lojaSairGoogle"><i class="bi bi-box-arrow-right"></i> Sair</button></div>
+        <div class="ajuste"><div><b>Importar do Prumo atual</b><small>Traga lançamentos, contas, cartões, categorias, metas e histórico da planilha que você já usa (arquivo .xlsx)</small></div>
+          <button class="btn btn-suave" id="lojaImportar"><i class="bi bi-upload"></i> Importar</button>
+          <input type="file" id="lojaImportarArq" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div>
         <div class="ajuste"><div><b>Política de privacidade e termos</b><small>Como seus dados são tratados</small></div>
           <a class="btn btn-suave" href="politica.html" target="_blank" rel="noopener">Ler</a></div>`;
       const alvo = sobre ? sobre.closest('section') : null;
@@ -33,7 +36,82 @@
         try { await window.Loja.salvar(); } catch (e) { }
         window.Loja.sairDoGoogle();
       };
+      const arq = bloco.querySelector('#lojaImportarArq');
+      bloco.querySelector('#lojaImportar').onclick = async () => {
+        await UI.confirmar({ titulo: 'Importar do Prumo atual', ok: 'Escolher arquivo',
+          texto: 'Na planilha do Prumo que você usa hoje (Google Planilhas), toque em Arquivo → Fazer download → Microsoft Excel (.xlsx). Depois escolha esse arquivo aqui.' }) && arq.click();
+      };
+      arq.onchange = async () => {
+        const f = arq.files[0]; arq.value = '';
+        if (f) importarXlsx(f).catch(e => UI.toast(e.message || 'Não foi possível importar.', 'erro'));
+      };
     };
+  }
+
+  // ---------------- Importar a planilha do Prumo (versão Apps Script) ----------------
+  function carregarLeitor() {
+    if (window.XLSX) return Promise.resolve();
+    return new Promise((ok, falha) => {
+      const s = document.createElement('script'); s.src = 'vendor/xlsx.full.min.js';
+      s.onload = ok; s.onerror = () => falha(new Error('Sem internet para abrir o arquivo. Tente de novo.'));
+      document.head.appendChild(s);
+    });
+  }
+  const dois = n => String(n).padStart(2, '0');
+  function valorDaCelula(c) {
+    if (!c || c.v === undefined || c.v === null) return '';
+    if (c.t === 'n' && c.z && XLSX.SSF.is_date(c.z)) {         // datas viram texto, como o Prumo grava
+      const d = XLSX.SSF.parse_date_code(c.v);
+      const dia = d.y + '-' + dois(d.m) + '-' + dois(d.d);
+      return (d.H || d.M || d.S) ? dia + ' ' + dois(d.H) + ':' + dois(d.M) + ':' + dois(Math.round(d.S)) : dia;
+    }
+    if (c.t === 'e') return '';
+    return c.v;
+  }
+  function lerAba(ws) {
+    if (!ws || !ws['!ref']) return [];
+    const r = XLSX.utils.decode_range(ws['!ref']), linhas = [];
+    for (let i = r.s.r; i <= r.e.r; i++) {
+      const linha = [];
+      for (let j = 0; j <= r.e.c; j++) linha.push(valorDaCelula(ws[XLSX.utils.encode_cell({ r: i, c: j })]));
+      while (linha.length && linha[linha.length - 1] === '') linha.pop();
+      if (linha.length) linhas.push(linha);
+    }
+    return linhas;
+  }
+  const ROTULO = { Lancamentos: 'Lançamentos', Categorias: 'Categorias', Contas: 'Contas e cartões', Transferencias: 'Transferências e faturas',
+    Metas: 'Metas', Orcamentos: 'Orçamentos', Notificacoes: 'Avisos', Historico: 'Histórico' };
+
+  async function importarXlsx(arquivo) {
+    UI.toast('Lendo o arquivo…');
+    await carregarLeitor();
+    const wb = XLSX.read(await arquivo.arrayBuffer(), { type: 'array', cellNF: true, cellDates: false });
+    const tabelas = window.Instalador.tabelas().map(t => t.nome);
+    const achadas = {};
+    tabelas.forEach(nome => {
+      const linhas = lerAba(wb.Sheets[nome]);
+      if (linhas.length && String(linhas[0][0]) === 'id') achadas[nome] = linhas;
+    });
+    if (!achadas.Lancamentos || !achadas.Categorias)
+      throw new Error('Este arquivo não parece ser uma planilha do Prumo (faltam as abas Lancamentos e Categorias).');
+    const resumo = Object.keys(achadas).map(n => (ROTULO[n] || n) + ': ' + (achadas[n].length - 1)).join(' · ');
+    if (!(await UI.confirmar({ titulo: 'Substituir os dados deste app?', ok: 'Importar', perigo: true,
+      texto: 'Encontrado no arquivo: ' + resumo + '. Os dados atuais desta versão serão trocados por esses. Seu nome e PIN continuam os mesmos.' }))) return;
+    const Loja = window.Loja;
+    Loja.fila = Loja.fila.then(async () => {
+      Object.keys(achadas).forEach(nome => {
+        if (!D.abas[nome]) { D.abas[nome] = []; D.ordem.push(nome); }
+        D.abas[nome].length = 0;
+        achadas[nome].forEach(l => D.abas[nome].push(l));
+        D.marcar(nome);
+      });
+      delete D.props.prumo_schema;          // na próxima abertura o Prumo confere as colunas
+      D.propsSujas = true;
+      await Loja.salvar();
+    });
+    await Loja.fila;
+    await UI.confirmar({ titulo: 'Importação concluída', texto: resumo + '. O app vai recarregar para mostrar tudo.', ok: 'Recarregar' });
+    location.reload();
   }
 
   // ---------------- Instalação de verdade (Android/Chrome) ----------------
