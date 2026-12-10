@@ -2,7 +2,8 @@
  * app-loja.js · Prumo (versão loja)
  * © 2026 Adilton Andre · Todos os direitos reservados.
  *
- *  1. "Entrar com Google" (Google Identity Services).
+ *  1. "Entrar com Google" só na primeira vez. Depois disso o acesso é renovado
+ *     sozinho (serviço de chave, CHAVE_URL) e o usuário só digita o PIN.
  *  2. Acha (ou cria) a planilha do Prumo no Drive do usuário. Permissão
  *     drive.file: o app só enxerga os arquivos que ele mesmo criou.
  *  3. Carrega todas as abas para a memória (gas-sheets.js).
@@ -53,7 +54,60 @@
   }
   function esconderTela() { const el = document.getElementById('lojaEntrada'); if (el) el.hidden = true; }
 
-  // ---------------- Google: token ----------------
+  // ---------------- Memória local (só neste aparelho) ----------------
+  const LS = {
+    ler(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    gravar(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { } }
+  };
+  const temChave = () => !!(CFG.CHAVE_URL && !/COLE_AQUI/.test(CFG.CHAVE_URL));
+  function guardarToken(t, segundos) {
+    Loja.token = t;
+    Loja.expira = Date.now() + (Number(segundos) || 3600) * 1000 - 120000;
+    LS.gravar('prumoLojaToken', JSON.stringify({ t: Loja.token, e: Loja.expira }));
+  }
+
+  // ---------------- Serviço de chave (renova o acesso sem pedir login) ----------------
+  async function chave(dados) {
+    const r = await fetch(CFG.CHAVE_URL, { method: 'POST', body: JSON.stringify(dados) });   // text/plain: sem pré-verificação CORS
+    if (!r.ok) throw new Error('Serviço de chave indisponível (' + r.status + ').');
+    return r.json();
+  }
+  /** Renova o acesso em segundo plano. Retorna true se conseguiu. */
+  async function renovar() {
+    const refresh = LS.ler('prumoLojaChave');
+    if (!temChave() || !refresh) return false;
+    const j = await chave({ acao: 'renovar', refresh });
+    if (j.ok && j.access_token) { guardarToken(j.access_token, j.expires_in); return true; }
+    if (j.erro === 'invalid_grant') { LS.gravar('prumoLojaChave', null); return false; }   // acesso removido pelo usuário
+    throw new Error('Não foi possível renovar o acesso ao Google (' + (j.erro || 'erro') + ').');
+  }
+
+  // Primeira vez: o Google devolve um código, que vira acesso + chave de renovação.
+  let clienteCodigo = null, aoCodigo = null;
+  function pedirCodigo(escolherConta) {
+    return new Promise((ok, falha) => {
+      if (!(G.google && google.accounts && google.accounts.oauth2)) return falha(new Error('Não foi possível carregar o login do Google. Verifique a internet.'));
+      if (!CFG.CLIENT_ID || /COLE_AQUI/.test(CFG.CLIENT_ID)) return falha(new Error('Configuração pendente: informe o CLIENT_ID no arquivo config-loja.js.'));
+      if (!clienteCodigo) clienteCodigo = google.accounts.oauth2.initCodeClient({
+        client_id: CFG.CLIENT_ID, scope: ESCOPOS, ux_mode: 'popup',
+        callback: r => { const f = aoCodigo; aoCodigo = null; f && f(r); },
+        error_callback: e => { const f = aoCodigo; aoCodigo = null; f && f({ error: (e && e.type) || 'cancelado' }); }
+      });
+      aoCodigo = async r => {
+        if (!r || !r.code) return falha(new Error(r && r.error === 'popup_closed' ? 'Login cancelado.' : 'Não foi possível entrar com o Google.'));
+        try {
+          const j = await chave({ acao: 'trocar', code: r.code, origem: location.origin });
+          if (!j.ok) throw new Error('O Google recusou o acesso (' + (j.erro || 'erro') + ').');
+          guardarToken(j.access_token, j.expires_in);
+          if (j.refresh_token) LS.gravar('prumoLojaChave', j.refresh_token);
+          ok(!!j.refresh_token);
+        } catch (e) { falha(e); }
+      };
+      clienteCodigo.requestCode(escolherConta ? { prompt: 'select_account' } : undefined);
+    });
+  }
+
+  // ---------------- Google: token (sem serviço de chave) ----------------
   let clienteToken = null, aoToken = null;
   function prepararCliente() {
     if (clienteToken) return clienteToken;
@@ -71,9 +125,7 @@
     return new Promise((ok, falha) => {
       aoToken = r => {
         if (r && r.access_token) {
-          Loja.token = r.access_token;
-          Loja.expira = Date.now() + (Number(r.expires_in) || 3600) * 1000 - 60000;
-          try { sessionStorage.setItem('prumoLojaToken', JSON.stringify({ t: Loja.token, e: Loja.expira })); } catch (e) { }
+          guardarToken(r.access_token, r.expires_in);
           ok();
         } else falha(new Error(r && r.error === 'popup_closed' ? 'Login cancelado.' : 'Não foi possível entrar com o Google.'));
       };
@@ -101,16 +153,25 @@
   /** Token vencido: pede um clique para renovar (o navegador exige um toque para abrir o Google). */
   function reconectar() {
     if (Loja._reconectando) return Loja._reconectando;
-    Loja._reconectando = new Promise((ok, falha) => {
+    Loja._reconectando = renovar().catch(() => false).then(feito => {
+      if (feito) { Loja._reconectando = null; return; }
+      Loja._reconectando = null;
+      return pedirToque();
+    });
+    return Loja._reconectando;
+  }
+  function pedirToque() {
+    if (Loja._toque) return Loja._toque;
+    Loja._toque = new Promise((ok, falha) => {
       let b = document.getElementById('lojaReconectar');
       if (!b) { b = document.createElement('div'); b.id = 'lojaReconectar'; b.className = 'snack on'; document.body.appendChild(b); }
       b.innerHTML = '<span>Sua conexão com o Google expirou.</span><button type="button">Reconectar</button>';
       b.classList.add('on');
-      b.querySelector('button').onclick = () => pedirToken(true)
-        .then(() => { b.classList.remove('on'); Loja._reconectando = null; ok(); })
+      b.querySelector('button').onclick = () => (temChave() ? pedirCodigo(false) : pedirToken(true))
+        .then(() => { b.classList.remove('on'); Loja._toque = null; ok(); })
         .catch(e => { b.querySelector('span').textContent = e.message; });
     });
-    return Loja._reconectando;
+    return Loja._toque;
   }
 
   const API_D = 'https://www.googleapis.com/drive/v3/files';
@@ -189,25 +250,60 @@
   // ---------------- Entrar ----------------
   async function entrar(escolherConta, jaTemToken) {
     try {
-      if (!jaTemToken) await pedirToken(!escolherConta);
+      if (!jaTemToken) {
+        if (temChave()) {
+          const comChave = await pedirCodigo(escolherConta);
+          // Sem chave de renovação: o Google já tinha liberado o app antes. Remove a liberação antiga
+          // e pede uma confirmação, para o app nunca mais precisar pedir login.
+          if (!comChave) {
+            try { google.accounts.oauth2.revoke(Loja.token, () => { }); } catch (e) { }
+            LS.gravar('prumoLojaToken', null); Loja.token = null;
+            return telaLogin('Falta só uma confirmação: toque de novo e autorize. Depois disso o Prumo pede apenas o seu PIN.', true);
+          }
+        } else await pedirToken(!escolherConta);
+      }
       telaCarregando('Abrindo sua planilha...');
-      try {
+      D.email = LS.ler('prumoLojaEmail') || '';
+      if (!D.email) try {
         const u = await req('https://www.googleapis.com/oauth2/v3/userinfo');
         D.email = u.email || '';
+        LS.gravar('prumoLojaEmail', D.email);
       } catch (e) { }
-      Loja.planilhaId = await acharOuCriarPlanilha();
+      Loja.planilhaId = LS.ler('prumoLojaPlanilha') || await acharOuCriarPlanilha();
+      LS.gravar('prumoLojaPlanilha', Loja.planilhaId);
       await carregarDados();
-      try { localStorage.setItem('prumoLojaJaEntrou', '1'); } catch (e) { }
+      LS.gravar('prumoLojaJaEntrou', '1');
       esconderTela();
       Loja._resolverPronto();
     } catch (e) {
-      telaLogin(e.message);
+      if (/^Google: .*(not found|não encontrad|404)/i.test(e.message)) LS.gravar('prumoLojaPlanilha', null);   // planilha apagada: procura de novo
+      if (LS.ler('prumoLojaChave') && !/cancelado/i.test(e.message)) return telaSemConexao(e.message);
+      telaLogin(e.message, LS.ler('prumoLojaJaEntrou') === '1');
     }
   }
 
-  Loja.sairDoGoogle = function () {
+  function telaSemConexao(msg) {
+    const el = tela(logo +
+      '<h1 class="lock-titulo">Sem conexão</h1>' +
+      '<p class="lock-sub">Não foi possível abrir sua planilha agora. Verifique a internet e tente de novo.</p>' +
+      '<button class="btn btn-prumo btn-lg w-100" id="lojaTentar"><i class="bi bi-arrow-clockwise"></i> Tentar de novo</button>' +
+      '<div class="lock-msg mt-3">' + (msg || '') + '</div>' + rodape());
+    el.querySelector('#lojaTentar').onclick = () => { telaCarregando('Abrindo...'); abrirComChave(); };
+  }
+
+  async function abrirComChave() {
+    try {
+      if (await renovar()) return entrar(false, true);
+      telaLogin('Por segurança, entre com o Google de novo.', true);
+    } catch (e) { telaSemConexao(e.message); }
+  }
+
+  Loja.sairDoGoogle = async function () {
+    const refresh = LS.ler('prumoLojaChave');
+    try { if (refresh && temChave()) await chave({ acao: 'revogar', refresh }); } catch (e) { }
     try { if (Loja.token && google.accounts.oauth2.revoke) google.accounts.oauth2.revoke(Loja.token, () => { }); } catch (e) { }
-    try { sessionStorage.clear(); localStorage.removeItem('prumoLojaJaEntrou'); } catch (e) { }
+    ['prumoLojaToken', 'prumoLojaChave', 'prumoLojaEmail', 'prumoLojaPlanilha', 'prumoLojaJaEntrou'].forEach(k => LS.gravar(k, null));
+    try { sessionStorage.clear(); } catch (e) { }
     location.reload();
   };
 
@@ -250,12 +346,17 @@
   function iniciar() {
     // google.script precisa existir mesmo que o script do Google recrie window.google
     if (!G.google.script) G.google.script = ponte;
-    let salvo = null, voltando = false;
-    try { salvo = JSON.parse(sessionStorage.getItem('prumoLojaToken') || 'null'); voltando = localStorage.getItem('prumoLojaJaEntrou') === '1'; } catch (e) { }
-    if (salvo && salvo.t && salvo.e > Date.now()) {          // recarregou a página dentro de 1 hora
+    let salvo = null;
+    const voltando = LS.ler('prumoLojaJaEntrou') === '1';
+    try { salvo = JSON.parse(LS.ler('prumoLojaToken') || 'null'); } catch (e) { }
+    if (salvo && salvo.t && salvo.e > Date.now()) {          // acesso ainda válido
       Loja.token = salvo.t; Loja.expira = salvo.e;
-      telaCarregando('Abrindo sua planilha...');
+      telaCarregando('Abrindo...');
       return entrar(false, true);
+    }
+    if (temChave() && LS.ler('prumoLojaChave')) {           // renova sozinho: o usuário só vê o PIN
+      telaCarregando('Abrindo...');
+      return abrirComChave();
     }
     const aguardarGsi = n => {
       if (G.google && G.google.accounts && G.google.accounts.oauth2) { if (!G.google.script) G.google.script = ponte; return telaLogin('', voltando); }
