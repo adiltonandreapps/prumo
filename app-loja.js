@@ -84,7 +84,7 @@
 
   // ---------------- Serviço de chave (renova o acesso sem pedir login) ----------------
   async function chave(dados) {
-    const r = await buscar(CFG.CHAVE_URL, { method: 'POST', body: JSON.stringify(dados) }, 30000);   // text/plain: sem pré-verificação CORS
+    const r = await buscar(CFG.CHAVE_URL, { method: 'POST', body: JSON.stringify(dados) }, 15000);   // text/plain: sem pré-verificação CORS
     if (!r.ok) throw new Error('Serviço de chave indisponível (' + r.status + ').');
     return r.json();
   }
@@ -272,7 +272,20 @@
       throw e;
     }
   }
-  Loja.salvar = salvar;
+  /** Um salvamento por vez, mesmo se chamado de vários lugares. */
+  function salvarEmOrdem() {
+    Loja._pendentes = (Loja._pendentes || 0) + 1;
+    Loja._emCurso = (Loja._emCurso || Promise.resolve()).catch(() => { }).then(salvar)
+      .finally(() => { Loja._pendentes--; });
+    return Loja._emCurso;
+  }
+  Loja.salvar = salvarEmOrdem;
+  /** Fila à prova de erro: uma tarefa que falha nunca trava as seguintes. */
+  Loja.enfileirar = function (tarefa) {
+    const p = Loja.fila.catch(() => { }).then(tarefa);
+    Loja.fila = p.catch(e => { try { console.error('[Prumo]', e); } catch (x) { } });
+    return p;
+  };
 
   function avisoSalvar(erro, msg) {
     let b = document.getElementById('lojaSalvar');
@@ -285,7 +298,7 @@
   function tentarSalvar() {
     if (!D.temMudancas() || Loja._salvando) return;
     Loja._salvando = true;
-    Loja.fila = Loja.fila.then(salvar).catch(() => { }).then(() => { Loja._salvando = false; });
+    salvarEmOrdem().catch(() => { }).then(() => { Loja._salvando = false; });
   }
   G.addEventListener('online', () => setTimeout(tentarSalvar, 1000));
   setInterval(() => { if (navigator.onLine !== false && document.getElementById('lojaSalvar')?.classList.contains('on')) tentarSalvar(); }, 30000);
@@ -355,10 +368,10 @@
     if (document.hidden || !Loja.planilhaId) return;
     if (D.temMudancas()) return tentarSalvar();
     if (Date.now() - Loja.carregadoEm > 60000) {
-      Loja.fila = Loja.fila.then(carregarDados).then(() => G.Prumo && Prumo.estado.token && Prumo.recarregar && Prumo.recarregar()).catch(() => { });
+      Loja.enfileirar(() => Promise.race([carregarDados(), espera(30000)])).then(() => G.Prumo && Prumo.estado.token && Prumo.recarregar && Prumo.recarregar()).catch(() => { });
     }
   });
-  G.addEventListener('beforeunload', e => { if (D.temMudancas()) { e.preventDefault(); e.returnValue = ''; } });
+  G.addEventListener('beforeunload', e => { if (D.temMudancas() || Loja._pendentes > 0) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---------------- Ponte google.script.run ----------------
   // Mesmo contrato do Apps Script: as chamadas rodam uma de cada vez e, se algo
@@ -370,13 +383,16 @@
         if (nome === 'withFailureHandler') return f => executor(ok, f);
         return function () {
           const args = arguments;
-          Loja.fila = Loja.fila.then(async () => {
+          const seguro = (f, x) => { try { f && f(x); } catch (e) { try { console.error('[Prumo]', e); } catch (y) { } } };
+          Loja.enfileirar(async () => {
             await Loja.pronto;
             let r;
             try { r = G[nome].apply(null, args); }
-            catch (e) { falha && falha(e); return; }
-            try { await salvar(); } catch (e) { /* aviso já exibido; os dados continuam na memória */ }
-            ok && ok(r);
+            catch (e) { seguro(falha, e); return; }
+            // Responde à tela em até 8 s; se o Google estiver lento, o salvamento continua em segundo plano
+            // (os dados já estão na memória e o aviso "Tentar de novo" aparece se falhar).
+            await Promise.race([salvarEmOrdem().catch(() => { }), espera(8000)]);
+            seguro(ok, r);
           });
         };
       }

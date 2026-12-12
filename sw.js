@@ -1,7 +1,7 @@
 /* sw.js · Prumo (versão loja) · © 2026 Adilton Andre
  * Guarda a "casca" do app no aparelho para abrir rápido. Os dados NUNCA ficam
  * aqui: sempre vêm da sua planilha no Google (as chamadas ao Google não passam pelo cache). */
-const VERSAO = 'prumo-1.5.1-loja-mxky5c5h';
+const VERSAO = 'prumo-1.5.1-loja-mxkzejcu';
 const ARQUIVOS = ["./","./app-loja.js","./config-loja.js","./extras-loja.js","./extrato-loja.js","./gas-sheets.js","./icones/apple-touch-icon.png","./icones/favicon.png","./icones/icone-192.png","./icones/icone-512.png","./icones/icone-maskable-192.png","./icones/icone-maskable-512.png","./index.html","./manifest.json","./paginas.css","./politica.html","./servidor.js","./termos.html","./vendor/bootstrap-icons.min.css","./vendor/bootstrap.bundle.min.js","./vendor/bootstrap.min.css","./vendor/chart.umd.js","./vendor/fontes.css","./vendor/fonts/bootstrap-icons.woff","./vendor/fonts/bootstrap-icons.woff2","./vendor/fonts/bricolage.woff2","./vendor/fonts/manrope.woff2","./vendor/jspdf.plugin.autotable.min.js","./vendor/jspdf.umd.min.js","./vendor/xlsx.full.min.js"];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

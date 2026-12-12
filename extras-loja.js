@@ -98,7 +98,7 @@
     if (!(await UI.confirmar({ titulo: 'Substituir os dados deste app?', ok: 'Importar', perigo: true,
       texto: 'Encontrado no arquivo: ' + resumo + '. Os dados atuais desta versão serão trocados por esses. Seu nome e PIN continuam os mesmos.' }))) return;
     const Loja = window.Loja;
-    Loja.fila = Loja.fila.then(async () => {
+    await Loja.enfileirar(async () => {
       Object.keys(achadas).forEach(nome => {
         if (!D.abas[nome]) { D.abas[nome] = []; D.ordem.push(nome); }
         D.abas[nome].length = 0;
@@ -109,7 +109,6 @@
       D.propsSujas = true;
       await Loja.salvar();
     });
-    await Loja.fila;
     await UI.confirmar({ titulo: 'Importação concluída', texto: resumo + '. O app vai recarregar para mostrar tudo.', ok: 'Recarregar' });
     location.reload();
   }
