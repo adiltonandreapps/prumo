@@ -66,9 +66,25 @@
     LS.gravar('prumoLojaToken', JSON.stringify({ t: Loja.token, e: Loja.expira }));
   }
 
+  // ---------------- Rede com prazo (nada fica "rodando" para sempre) ----------------
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  function erroRede(msg) { const e = new Error(msg || 'Sem conexão com a internet. Seus dados continuam guardados e serão salvos quando a conexão voltar.'); e.rede = true; return e; }
+  async function buscar(url, opt, ms) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms || 20000);
+    try { return await fetch(url, Object.assign({}, opt, { signal: ctl.signal })); }
+    catch (e) { throw erroRede(e && e.name === 'AbortError' ? 'O Google demorou para responder. Seus dados continuam guardados e serão salvos na próxima tentativa.' : undefined); }
+    finally { clearTimeout(t); }
+  }
+  /** Tenta de novo, uma vez, quando a falha é de rede (comum no celular ao trocar de Wi-Fi para dados). */
+  async function comNovaTentativa(f) {
+    try { return await f(); }
+    catch (e) { if (!e.rede) throw e; await espera(1500); return f(); }
+  }
+
   // ---------------- Serviço de chave (renova o acesso sem pedir login) ----------------
   async function chave(dados) {
-    const r = await fetch(CFG.CHAVE_URL, { method: 'POST', body: JSON.stringify(dados) });   // text/plain: sem pré-verificação CORS
+    const r = await buscar(CFG.CHAVE_URL, { method: 'POST', body: JSON.stringify(dados) }, 30000);   // text/plain: sem pré-verificação CORS
     if (!r.ok) throw new Error('Serviço de chave indisponível (' + r.status + ').');
     return r.json();
   }
@@ -135,13 +151,16 @@
   }
 
   // ---------------- Google: chamadas às APIs ----------------
-  async function req(url, opt) {
+  async function req(url, opt, renovado) {
     if (!Loja.token || Date.now() > Loja.expira) await reconectar();
     opt = opt || {};
-    const r = await fetch(url, Object.assign({}, opt, {
+    const r = await comNovaTentativa(() => buscar(url, Object.assign({}, opt, {
       headers: Object.assign({ Authorization: 'Bearer ' + Loja.token }, opt.body ? { 'Content-Type': 'application/json' } : {}, opt.headers || {})
-    }));
-    if (r.status === 401) { Loja.token = null; await reconectar(); return req(url, opt); }
+    })));
+    if (r.status === 401) {
+      if (renovado) throw new Error('O Google recusou o acesso. Entre de novo em Ajustes → Conta Google.');   // nunca repete sem fim
+      Loja.token = null; await reconectar(); return req(url, opt, true);
+    }
     if (!r.ok) {
       let m = 'Erro ' + r.status;
       try { const j = await r.json(); m = (j.error && j.error.message) || m; } catch (e) { }
@@ -153,25 +172,27 @@
   /** Token vencido: pede um clique para renovar (o navegador exige um toque para abrir o Google). */
   function reconectar() {
     if (Loja._reconectando) return Loja._reconectando;
-    Loja._reconectando = renovar().catch(() => false).then(feito => {
-      if (feito) { Loja._reconectando = null; return; }
+    Loja._reconectando = comNovaTentativa(renovar).then(feito => {
       Loja._reconectando = null;
-      return pedirToque();
+      if (feito) return;
+      return pedirToque();                       // só quando é preciso entrar de novo no Google
+    }, e => {
+      Loja._reconectando = null;
+      throw e.rede ? e : erroRede('Não foi possível renovar o acesso agora. Seus dados continuam guardados e serão salvos na próxima tentativa.');
     });
     return Loja._reconectando;
   }
+  /** Precisa entrar de novo no Google: mostra o aviso e libera o app na hora (os dados ficam guardados). */
   function pedirToque() {
-    if (Loja._toque) return Loja._toque;
-    Loja._toque = new Promise((ok, falha) => {
-      let b = document.getElementById('lojaReconectar');
-      if (!b) { b = document.createElement('div'); b.id = 'lojaReconectar'; b.className = 'snack on'; document.body.appendChild(b); }
-      b.innerHTML = '<span>Sua conexão com o Google expirou.</span><button type="button">Reconectar</button>';
-      b.classList.add('on');
-      b.querySelector('button').onclick = () => (temChave() ? pedirCodigo(false) : pedirToken(true))
-        .then(() => { b.classList.remove('on'); Loja._toque = null; ok(); })
-        .catch(e => { b.querySelector('span').textContent = e.message; });
-    });
-    return Loja._toque;
+    let b = document.getElementById('lojaReconectar');
+    if (!b) { b = document.createElement('div'); b.id = 'lojaReconectar'; b.className = 'snack'; document.body.appendChild(b); }
+    b.innerHTML = '<span>Sua conexão com o Google expirou. Seus dados estão guardados.</span><button type="button">Reconectar</button>';
+    b.classList.add('on');
+    b.querySelector('button').onclick = () => (temChave() ? pedirCodigo(false) : pedirToken(true))
+      .then(() => { b.classList.remove('on'); tentarSalvar(); })
+      .catch(e => { b.querySelector('span').textContent = e.message; });
+    const e = new Error('Sua conexão com o Google expirou. Toque em Reconectar.'); e.reconectar = true;
+    return Promise.reject(e);
   }
 
   const API_D = 'https://www.googleapis.com/drive/v3/files';
@@ -204,8 +225,22 @@
         else { D.abas[nome] = vals; D.ordem.push(nome); }
       });
     }
+    Loja.tamanhos = {};
+    uteis.forEach(n => medir(n, n === ABA_CONFIG ? [['chave', 'valor']].concat(Object.keys(D.props).map(k => [k, D.props[k]])) : D.abas[n] || []));
     D.limparMarcas();
     Loja.carregadoEm = Date.now();
+  }
+  function medir(n, valores) {
+    Loja.tamanhos = Loja.tamanhos || {};
+    Loja.tamanhos[n] = { l: valores.length, c: valores.reduce((m, l) => Math.max(m, (l || []).length), 0) };
+  }
+  /** Completa com células vazias o que sobrou da versão anterior: limpar e gravar numa chamada só. */
+  function cobrir(n, valores) {
+    const ant = (Loja.tamanhos || {})[n] || { l: 0, c: 0 };
+    const larg = Math.max(ant.c, valores.reduce((m, l) => Math.max(m, l.length), 0), 1);
+    const linhas = valores.map(l => l.concat(Array(larg - l.length).fill('')));
+    while (linhas.length < ant.l) linhas.push(Array(larg).fill(''));
+    return linhas.length ? linhas : [['']];
   }
 
   /** Envia para a planilha só as abas que mudaram. */
@@ -223,12 +258,13 @@
       let valores;
       if (n === ABA_CONFIG) valores = [['chave', 'valor']].concat(Object.keys(D.props).sort().map(k => [k, D.props[k]]));
       else valores = (D.abas[n] || []).map(l => (l || []).map(v => (v === undefined || v === null ? '' : v)));
-      return { range: faixa(n) + '!A1', values: valores.length ? valores : [['']] };
+      return { n, valores, range: faixa(n) + '!A1', values: cobrir(n, valores) };
     });
     D.limparMarcas();   // novas mudanças durante o envio ficam marcadas para o próximo
     try {
-      await req(API_S + Loja.planilhaId + '/values:batchClear', { method: 'POST', body: JSON.stringify({ ranges: abas.map(faixa) }) });
-      await req(API_S + Loja.planilhaId + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: dados }) });
+      await req(API_S + Loja.planilhaId + '/values:batchUpdate', { method: 'POST',
+        body: JSON.stringify({ valueInputOption: 'RAW', data: dados.map(d => ({ range: d.range, values: d.values })) }) });
+      dados.forEach(d => medir(d.n, d.valores));
       avisoSalvar(false);
     } catch (e) {
       abas.forEach(n => { if (n === ABA_CONFIG) D.propsSujas = true; else D.marcar(n); });
@@ -244,8 +280,15 @@
     if (!b) { b = document.createElement('div'); b.id = 'lojaSalvar'; b.className = 'snack'; document.body.appendChild(b); }
     b.innerHTML = '<span class="text-truncate">Não foi possível salvar na planilha. ' + (msg || '') + '</span><button type="button">Tentar de novo</button>';
     b.classList.add('on');
-    b.querySelector('button').onclick = () => { Loja.fila = Loja.fila.then(salvar).catch(() => { }); };
+    b.querySelector('button').onclick = () => tentarSalvar();
   }
+  function tentarSalvar() {
+    if (!D.temMudancas() || Loja._salvando) return;
+    Loja._salvando = true;
+    Loja.fila = Loja.fila.then(salvar).catch(() => { }).then(() => { Loja._salvando = false; });
+  }
+  G.addEventListener('online', () => setTimeout(tentarSalvar, 1000));
+  setInterval(() => { if (navigator.onLine !== false && document.getElementById('lojaSalvar')?.classList.contains('on')) tentarSalvar(); }, 30000);
 
   // ---------------- Entrar ----------------
   async function entrar(escolherConta, jaTemToken) {
@@ -309,7 +352,8 @@
 
   // Ao voltar para o app depois de um tempo, recarrega a planilha (pode ter mudado em outro aparelho).
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden || !Loja.planilhaId || D.temMudancas()) return;
+    if (document.hidden || !Loja.planilhaId) return;
+    if (D.temMudancas()) return tentarSalvar();
     if (Date.now() - Loja.carregadoEm > 60000) {
       Loja.fila = Loja.fila.then(carregarDados).then(() => G.Prumo && Prumo.estado.token && Prumo.recarregar && Prumo.recarregar()).catch(() => { });
     }
