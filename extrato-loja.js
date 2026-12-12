@@ -52,12 +52,17 @@
     Contas.repo().todos().forEach(c => { contas[c.id] = c.nome; });
     const termo = semAcento(f.termo).trim();
     const linhas = [];
+    const tiposConta = {};
+    Contas.repo().todos().forEach(c => { tiposConta[c.id] = c.tipo; });
+    const cartao = id => tiposConta[id] === 'credito';
+    const formaOk = l => !f.forma || (f.forma === 'credito' ? (cartao(l.contaId) || l.formaPagamento === 'credito') : (l.formaPagamento === f.forma && !cartao(l.contaId)));
     Lancamentos.repo().todos().forEach(l => {
       if (!l.data || l.data < f.de || l.data > f.ate) return;
       if (f.tipo !== 'tudo' && f.tipo !== l.tipo) return;
       if (f.situacao !== 'todos' && f.situacao !== l.status) return;
       if (f.conta && l.contaId !== f.conta) return;
       if (f.categoria && l.categoriaId !== f.categoria) return;
+      if (!formaOk(l)) return;
       if (termo && !semAcento(l.descricao + ' ' + (l.obs || '') + ' ' + (cats[l.categoriaId] || '')).includes(termo)) return;
       const v = Number(l.valor) || 0;
       linhas.push({
@@ -69,11 +74,12 @@
         valor: l.tipo === 'receita' ? v : -v, conta_: true, obs: l.obs || ''
       });
     });
-    if (f.transf && f.tipo === 'tudo' && !f.categoria) {
+    if (f.transf && f.tipo === 'tudo' && !f.categoria && (!f.forma || f.forma === 'transferencia' || f.forma === 'credito')) {
       Transferencias.repo().todos().forEach(t => {
         if (!t.data || t.data < f.de || t.data > f.ate) return;
         if (f.situacao !== 'todos' && f.situacao !== t.status) return;
         if (f.conta && t.origemId !== f.conta && t.destinoId !== f.conta) return;
+        if (f.forma === 'credito' && !(t.tipo === 'fatura' || cartao(t.origemId) || cartao(t.destinoId))) return;
         const desc = t.descricao || (t.tipo === 'fatura' ? 'Pagamento de fatura' : 'Transferência');
         if (termo && !semAcento(desc).includes(termo)) return;
         const v = Number(t.valor) || 0;
@@ -95,6 +101,7 @@
       f.tipo !== 'tudo' ? (f.tipo === 'despesa' ? 'Só despesas' : 'Só receitas') : '',
       f.situacao !== 'todos' ? (f.situacao === 'pago' ? 'Só pagos/recebidos' : 'Só pendentes') : '',
       f.conta ? 'Conta: ' + (contas[f.conta] || '') : '',
+      f.forma ? 'Forma: ' + (FORMAS[f.forma] || (f.forma === 'credito' ? 'Cartão de crédito' : f.forma)) : '',
       f.categoria ? 'Categoria: ' + (cats[f.categoria] || '') : '',
       f.termo ? 'Busca: "' + f.termo + '"' : ''
     ].filter(Boolean).join(' · ') || 'Todos os lançamentos';
@@ -112,6 +119,7 @@
     const cats = Categorias.repo().todos().filter(c => String(c.ativo) !== 'false');
     const contaAtual = (view.querySelector('#lConta') || {}).value || '';
     const buscaAtual = (view.querySelector('#lBusca') || {}).value || '';
+    const tela = (G.PrumoFiltros && G.PrumoFiltros.extra) || {};
     const [d0, a0] = periodo('mes', P.estado.mes);
     const podeCompartilhar = !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] }));
     UI.folha({
@@ -139,7 +147,11 @@
               ${contas.map(c => `<option value="${c.id}" ${c.id === contaAtual ? 'selected' : ''}>${UI.esc(c.nome)}</option>`).join('')}</select></div>
           <div class="col-12 col-sm-6"><label class="lbl">Categoria</label>
             <select id="xCat" class="form-select"><option value="">Todas as categorias</option>
-              ${cats.map(c => `<option value="${c.id}">${UI.esc(c.nome)}${c.tipo === 'receita' ? ' (receita)' : ''}</option>`).join('')}</select></div>
+              ${cats.map(c => `<option value="${c.id}" ${tela.categoria === c.id ? 'selected' : ''}>${UI.esc(c.nome)}${c.tipo === 'receita' ? ' (receita)' : ''}</option>`).join('')}</select></div>
+          <div class="col-12"><label class="lbl">Forma de pagamento</label>
+            <select id="xForma" class="form-select"><option value="">Todas as formas</option>
+              ${[['credito', 'Cartão de crédito'], ['pix', 'Pix'], ['debito', 'Débito'], ['dinheiro', 'Dinheiro'], ['boleto', 'Boleto'], ['transferencia', 'Transferência']]
+                .map(([v, t]) => `<option value="${v}" ${tela.forma === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         </div>
         <label class="lbl">Buscar na descrição</label>
         <input id="xBusca" class="form-control mb-2" maxlength="60" placeholder="Ex.: mercado" value="${UI.esc(buscaAtual)}">
@@ -156,7 +168,7 @@
         const tipo = UI.seg($('#xTipo'), 'tudo', previa), sit = UI.seg($('#xSit'), 'todos', previa), fmt = UI.seg($('#xFmt'), 'pdf');
         const filtros = () => {
           const [de, ate] = periodo($('#xPer').value, P.estado.mes, $('#xDe').value, $('#xAte').value);
-          return { de: de <= ate ? de : ate, ate: de <= ate ? ate : de, tipo: tipo.get(), situacao: sit.get(), conta: $('#xConta').value, categoria: $('#xCat').value, termo: $('#xBusca').value.trim(), transf: $('#xTransf').checked };
+          return { de: de <= ate ? de : ate, ate: de <= ate ? ate : de, tipo: tipo.get(), situacao: sit.get(), conta: $('#xConta').value, categoria: $('#xCat').value, forma: $('#xForma').value, termo: $('#xBusca').value.trim(), transf: $('#xTransf').checked };
         };
         function previa() {
           try {
@@ -167,7 +179,7 @@
           } catch (e) { $('#xPrevia').textContent = ''; }
         }
         $('#xPer').onchange = () => { $('#xDatas').hidden = $('#xPer').value !== 'livre'; previa(); };
-        ['#xDe', '#xAte', '#xConta', '#xCat', '#xTransf'].forEach(s => $(s).addEventListener('change', previa));
+        ['#xDe', '#xAte', '#xConta', '#xCat', '#xForma', '#xTransf'].forEach(s => $(s).addEventListener('change', previa));
         $('#xBusca').addEventListener('input', previa);
         previa();
         const gerar = async (compartilhar, btn) => {
