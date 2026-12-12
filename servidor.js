@@ -2503,3 +2503,82 @@ var Util = {
     return v;
   }
 };
+
+;
+/* ===== servidor-loja.js (extensões da versão loja) ===== */
+/*
+ * servidor-loja.js · Prumo (versão loja)
+ * © 2026 Adilton Andre · Todos os direitos reservados.
+ *
+ * Extensões do "servidor" que existem só na versão loja. Seguem o mesmo padrão de
+ * módulos do Prumo (Modulos.x.acoes) e não alteram os arquivos originais.
+ */
+var Modulos = Modulos || {};
+
+/* ---------- Ordem das contas: "minha ordem" ou "usadas recentemente" ---------- */
+var OrdemContas = {
+  CHAVE: 'prumo_ordem_contas',
+  modo: function () {
+    var m = PropertiesService.getScriptProperties().getProperty(OrdemContas.CHAVE);
+    return m === 'recente' ? 'recente' : 'manual';
+  },
+  /** Data do último lançamento ou transferência de cada conta (texto "aaaa-mm-dd hh:mm:ss"). */
+  ultimoUso: function () {
+    var uso = {};
+    var marca = function (id, quando) { if (id && quando && (!uso[id] || String(quando) > uso[id])) uso[id] = String(quando); };
+    Lancamentos.repo().todos().forEach(function (l) { marca(l.contaId, l.criadoEm); });
+    Transferencias.repo().todos().forEach(function (t) { marca(t.origemId, t.criadoEm); marca(t.destinoId, t.criadoEm); });
+    return uso;
+  },
+  ordenar: function (lista, uso) {
+    return lista.sort(function (a, b) {
+      var ua = uso[a.id] || '', ub = uso[b.id] || '';
+      if (ua !== ub) return ua < ub ? 1 : -1;
+      return (Number(a.ordem) || 0) - (Number(b.ordem) || 0);
+    });
+  }
+};
+
+(function () {
+  var resumoOriginal = Contas.resumo;
+  Contas.resumo = function () {
+    var r = resumoOriginal.apply(Contas, arguments);
+    if (r && OrdemContas.modo() === 'recente') {
+      var uso = OrdemContas.ultimoUso();
+      OrdemContas.ordenar(r.contas, uso);
+      OrdemContas.ordenar(r.cartoes, uso);
+    }
+    return r;
+  };
+})();
+
+Modulos.ordemContas = {
+  acoes: {
+    obter: function () {
+      var ids = Contas.repo().todos()
+        .sort(function (a, b) { return (Number(a.ordem) || 0) - (Number(b.ordem) || 0); })
+        .map(function (c) { return c.id; });
+      return { modo: OrdemContas.modo(), ids: ids };
+    },
+    /** d.modo: 'manual' | 'recente'; d.ids: ids na ordem desejada (modo manual). */
+    salvar: function (d) {
+      var modo = Util.opcao(d.modo, ['manual', 'recente'], 'Ordem');
+      PropertiesService.getScriptProperties().setProperty(OrdemContas.CHAVE, modo);
+      if (modo === 'manual' && Array.isArray(d.ids)) {
+        var repo = Contas.repo(), existe = {};
+        repo.todos().forEach(function (c) { existe[c.id] = c; });
+        var pos = 0;
+        d.ids.slice(0, 200).forEach(function (id) {
+          id = String(id);
+          if (!existe[id]) return;
+          pos++;
+          if (Number(existe[id].ordem) !== pos) repo.atualizar(id, { ordem: pos });
+        });
+      }
+      return { modo: modo };
+    }
+  }
+};
+
+// Nome amigável no Histórico e na barra "Desfazer"
+if (typeof Auditoria !== 'undefined' && Auditoria.ROTULOS) Auditoria.ROTULOS['ordemContas.salvar'] = 'Ordem das contas';
