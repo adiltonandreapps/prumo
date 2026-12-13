@@ -50,14 +50,15 @@
     const cats = {}, contas = {};
     Categorias.repo().todos().forEach(c => { cats[c.id] = c.nome; });
     Contas.repo().todos().forEach(c => { contas[c.id] = c.nome; });
-    const termo = semAcento(f.termo).trim();
+    const termo = semAcento(f.termo || '').trim(); let resumoFiltrosF = '';
     const linhas = [];
     const tiposConta = {};
     Contas.repo().todos().forEach(c => { tiposConta[c.id] = c.tipo; });
     const cartao = id => tiposConta[id] === 'credito';
     const formaOk = l => !f.forma || (f.forma === 'credito' ? (cartao(l.contaId) || l.formaPagamento === 'credito') : (l.formaPagamento === f.forma && !cartao(l.contaId)));
     Lancamentos.repo().todos().forEach(l => {
-      if (!l.data || l.data < f.de || l.data > f.ate) return;
+      if (f.fatura) { if (l.contaId !== f.fatura.contaId || l.faturaMes !== f.fatura.mes || l.tipo !== 'despesa') return; }
+      else if (!l.data || l.data < f.de || l.data > f.ate) return;
       if (f.tipo !== 'tudo' && f.tipo !== l.tipo) return;
       if (f.situacao !== 'todos' && f.situacao !== l.status) return;
       if (f.conta && l.contaId !== f.conta) return;
@@ -74,7 +75,7 @@
         valor: l.tipo === 'receita' ? v : -v, conta_: true, obs: l.obs || ''
       });
     });
-    if (f.transf && f.tipo === 'tudo' && !f.categoria && (!f.forma || f.forma === 'transferencia' || f.forma === 'credito')) {
+    if (!f.fatura && f.transf && f.tipo === 'tudo' && !f.categoria && (!f.forma || f.forma === 'transferencia' || f.forma === 'credito')) {
       Transferencias.repo().todos().forEach(t => {
         if (!t.data || t.data < f.de || t.data > f.ate) return;
         if (f.situacao !== 'todos' && f.situacao !== t.status) return;
@@ -105,12 +106,16 @@
       f.categoria ? 'Categoria: ' + (cats[f.categoria] || '') : '',
       f.termo ? 'Busca: "' + f.termo + '"' : ''
     ].filter(Boolean).join(' · ') || 'Todos os lançamentos';
+    if (f.fatura) {
+      resumoFiltrosF = 'Fatura do cartão ' + (contas[f.fatura.contaId] || '') + ' · compras de ' + br(f.de) + ' a ' + br(f.ate) + ' · vence ' + br(f.fatura.vence);
+    }
     let nome = '';
     try { nome = (Ajustes.obter() || {}).nome || ''; } catch (e) { }
     const c2 = v => Math.round(v * 100) / 100;
     Object.keys(porCat).forEach(k => { porCat[k] = c2(porCat[k]); });
     const categorias = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
-    return { linhas, entradas: c2(entradas), saidas: c2(saidas), resultado: c2(entradas - saidas), categorias, resumoFiltros, nome, f };
+    return { linhas, entradas: c2(entradas), saidas: c2(saidas), resultado: c2(entradas - saidas), categorias, resumoFiltros: f.fatura ? resumoFiltrosF : resumoFiltros, nome, f,
+      titulo: f.fatura ? 'Fatura' : 'Extrato' };
   }
 
   // ---------------- Tela de filtros ----------------
@@ -210,7 +215,7 @@
       document.head.appendChild(s);
     });
   }
-  const nomeArq = (d, ext) => 'prumo-extrato_' + d.f.de + '_a_' + d.f.ate + '.' + ext;
+  const nomeArq = (d, ext) => d.f.fatura ? 'prumo-fatura_' + (d.f.fatura.nomeArq || '') + '_' + d.f.fatura.mes + '.' + ext : 'prumo-extrato_' + d.f.de + '_a_' + d.f.ate + '.' + ext;
   const moeda = v => (v < 0 ? '- ' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const agora = () => { const n = new Date(); return br(iso(n)) + ' às ' + dois(n.getHours()) + ':' + dois(n.getMinutes()); };
   const autor = () => (G.PRUMO_INFO || {}).autor || {};
@@ -227,18 +232,20 @@
     doc.setFillColor(...LIMA); doc.triangle(M + 3, 14.5, M + 6.5, 18.5, M - 0.5, 18.5, 'F'); doc.triangle(M + 3, 22.5, M + 6.5, 18.5, M - 0.5, 18.5, 'F');
     doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Prumo', M + 10, 17);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(200, 205, 195); doc.text('Suas finanças no rumo certo', M + 10, 22.5);
-    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('Extrato', W - M, 15, { align: 'right' });
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text(d.titulo || 'Extrato', W - M, 15, { align: 'right' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(br(d.f.de) + ' a ' + br(d.f.ate), W - M, 21.5, { align: 'right' });
     // Identificação
     let y = 40;
     doc.setTextColor(...ESC); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
     doc.text(d.nome ? 'Titular: ' + d.nome : 'Extrato de lançamentos', M, y);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...CINZA);
-    doc.text('Filtros: ' + d.resumoFiltros, M, y + 5.5, { maxWidth: W - 2 * M });
+    doc.text((d.f.fatura ? '' : 'Filtros: ') + d.resumoFiltros, M, y + 5.5, { maxWidth: W - 2 * M });
     doc.text('Gerado em ' + agora(), W - M, y, { align: 'right' });
     // Resumo
     y += 12;
-    const caixas = [['Entradas', d.entradas, VERDE], ['Saídas', d.saidas, VERM], ['Resultado do período', d.resultado, d.resultado >= 0 ? VERDE : VERM]];
+    const caixas = d.f.fatura
+      ? [['Total da fatura', d.saidas, VERM], ['Pago', d.f.fatura.pago || 0, VERDE], ['Falta pagar', Math.max(0, d.saidas - (d.f.fatura.pago || 0)), (d.saidas - (d.f.fatura.pago || 0)) > 0.005 ? VERM : VERDE]]
+      : [['Entradas', d.entradas, VERDE], ['Saídas', d.saidas, VERM], ['Resultado do período', d.resultado, d.resultado >= 0 ? VERDE : VERM]];
     const cw = (W - 2 * M - 8) / 3;
     caixas.forEach(([t, v, cor], i) => {
       const x = M + i * (cw + 4);
@@ -246,7 +253,7 @@
       doc.setFillColor(...cor); doc.rect(x, y + 2, 1.2, 13, 'F');
       doc.setFontSize(8); doc.setTextColor(...CINZA); doc.text(t, x + 5, y + 6.5);
       doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.setTextColor(...cor);
-      doc.text(i === 2 ? moeda(v) : 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 }), x + 5, y + 13);
+      doc.text(i === 2 && !d.f.fatura ? moeda(v) : 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 }), x + 5, y + 13);
       doc.setFont('helvetica', 'normal');
     });
     y += 23;
@@ -299,10 +306,10 @@
     const serial = s => (Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 864e5;
     const FMT = '"R$" #,##0.00;[Red]-"R$" #,##0.00';
     const aoa = [
-      ['Prumo · Extrato'],
+      ['Prumo · ' + (d.titulo || 'Extrato')],
       [d.nome ? 'Titular: ' + d.nome : ''],
       ['Período: ' + br(d.f.de) + ' a ' + br(d.f.ate)],
-      ['Filtros: ' + d.resumoFiltros],
+      [(d.f.fatura ? '' : 'Filtros: ') + d.resumoFiltros],
       ['Gerado em ' + agora()],
       [],
       ['Data', 'Descrição', 'Categoria', 'Conta', 'Forma de pagamento', 'Situação', 'Valor (R$)', 'Observação']
@@ -358,5 +365,13 @@
     UI.toast('Arquivo baixado: ' + arq.name);
   }
 
-  G.PrumoExtrato = { montar, gerarPdf, gerarXlsx, gerarCsv, periodo };
+  /** Baixa uma fatura do cartão (usado pelo botão dentro da fatura). */
+  async function baixarFatura(fat, formato, compartilhar) {
+    const d = montar({ fatura: fat, de: fat.de, ate: fat.ate, tipo: 'tudo', situacao: 'todos', conta: '', categoria: '', termo: '', transf: false });
+    if (!d.linhas.length) return UI.toast('Esta fatura não tem compras.', 'erro');
+    d.linhas.sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
+    const arq = formato === 'pdf' ? await gerarPdf(d) : formato === 'xlsx' ? await gerarXlsx(d) : gerarCsv(d);
+    await entregar(arq, compartilhar);
+  }
+  G.PrumoExtrato = { montar, gerarPdf, gerarXlsx, gerarCsv, periodo, baixarFatura };
 })(window);

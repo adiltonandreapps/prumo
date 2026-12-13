@@ -71,8 +71,38 @@
     });
   }
 
+  // Guarda a última fatura aberta (cartão e mês) para o botão Baixar
+  let ultima = null;
+  const apiOriginal = P.api;
+  P.api = async function (acao, dados) {
+    const r = await apiOriginal.apply(this, arguments);
+    if (acao === 'contas.fatura' && r && r.mes) ultima = { contaId: (dados || {}).contaId, mes: r.mes, vencimento: r.vencimento, pago: r.pago, nome: (r.cartao || {}).nome || '' };
+    return r;
+  };
+  function botaoBaixarFatura(box) {
+    if (!ultima || !G.PrumoExtrato || box.querySelector('[data-baixar-fatura]')) return;
+    const cab = box.querySelector('.detalhe-valor');
+    if (!cab || !box.querySelector('[data-m]')) return;
+    const c = { diaFechamento: (P.conta(ultima.contaId) || {}).diaFechamento, diaVencimento: (P.conta(ultima.contaId) || {}).diaVencimento };
+    const p = periodo(c, ultima.mes);
+    const fat = { contaId: ultima.contaId, mes: ultima.mes, de: p.de, ate: p.ate, vence: ultima.vencimento, pago: ultima.pago,
+      nomeArq: String(ultima.nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() };
+    const linha = document.createElement('div');
+    linha.className = 'd-flex justify-content-center gap-2 mt-2'; linha.dataset.baixarFatura = '1';
+    linha.innerHTML = '<span class="text-muted align-self-center" style="font-size:12.5px"><i class="bi bi-download"></i> Baixar fatura:</span>' +
+      ['pdf', 'xlsx', 'csv'].map(x => `<button type="button" class="chip" data-fmt="${x}">${x === 'xlsx' ? 'Excel' : x.toUpperCase()}</button>`).join('');
+    cab.parentNode.appendChild(linha);
+    linha.addEventListener('click', async e => {
+      const b = e.target.closest('[data-fmt]'); if (!b) return;
+      b.disabled = true;
+      try { await G.PrumoExtrato.baixarFatura(fat, b.dataset.fmt, false); }
+      catch (err) { if (err && err.name !== 'AbortError') UI.toast(err.message || 'Não foi possível gerar o arquivo.', 'erro'); }
+      finally { b.disabled = false; }
+    });
+  }
+
   const alvo = document.getElementById('sheetConteudo');
-  if (alvo) new MutationObserver(() => { try { melhorarFormulario(alvo); melhorarFatura(alvo); } catch (e) { console.error('[Prumo]', e); } })
+  if (alvo) new MutationObserver(() => { try { melhorarFormulario(alvo); melhorarFatura(alvo); botaoBaixarFatura(alvo); } catch (e) { console.error('[Prumo]', e); } })
     .observe(alvo, { childList: true, subtree: true });
 
   // ---------- Aba Contas: "Melhor dia de compra 12 · vence dia 22" ----------
