@@ -537,6 +537,23 @@ html, body { overflow-x: clip; }
 .loja-entrada .spinner-border { color: var(--lima); width: 2.4rem; height: 2.4rem; }
 .loja-entrada .lock-autor a { color: inherit; }
 #lojaReconectar, #lojaSalvar { z-index: 4000; }
+
+/* ---- Responsividade (versão loja) ---- */
+/* Caixas de seleção: o texto não encosta mais na setinha */
+.form-select { padding-right: 2.4rem; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+/* Menu lateral rola quando a janela é baixa (Alternar tema e Sair sempre alcançáveis) */
+@media (min-width: 992px) { .side { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; } }
+/* Pulso do mês e Minhas contas: no tablet/computador viram grade (nada fica cortado sem rolagem) */
+@media (min-width: 768px) {
+  .pulso { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); overflow: visible; margin: 0; padding: 0; scroll-snap-type: none; }
+  .pulso > .insight, .pulso > .mini-conta { flex: none; min-width: 0; width: auto; }
+}
+/* Celulares pequenos: Saldo do extrato em linha inteira e botão Baixar só com ícone */
+@media (max-width: 380px) {
+  .resumo-mes { grid-template-columns: 1fr 1fr; }
+  .resumo-mes div:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 400px) { [data-baixar] .rot { display: none; } }
 </style>
 </head>
 <body>

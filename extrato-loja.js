@@ -19,7 +19,7 @@
     if (cab && !cab.querySelector('[data-baixar]')) {
       const b = document.createElement('button');
       b.className = 'btn btn-suave'; b.dataset.baixar = '1';
-      b.innerHTML = '<i class="bi bi-download"></i> Baixar';
+      b.innerHTML = '<i class="bi bi-download"></i><span class="rot"> Baixar</span>'; b.title = 'Baixar extrato'; b.setAttribute('aria-label', 'Baixar extrato');
       b.onclick = () => abrir(el);
       let grupo = cab.querySelector('.cab-acoes');
       if (!grupo) { grupo = document.createElement('div'); grupo.className = 'cab-acoes d-flex gap-2 align-items-center'; Array.from(cab.children).slice(1).forEach(x => grupo.appendChild(x)); cab.appendChild(grupo); }

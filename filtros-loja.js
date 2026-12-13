@@ -60,11 +60,11 @@
     box.id = 'lMais'; box.className = 'row g-2 mb-2';
     box.innerHTML = `
       <div class="col-6 col-lg-3"><select id="lForma" class="form-select" style="min-width:0" aria-label="Forma de pagamento">
-        <option value="">Todas as formas</option>
+        <option value="">Formas</option>
         ${FORMAS.map(([v, t]) => `<option value="${v}" ${extra.forma === v ? 'selected' : ''}>${t}</option>`).join('')}
       </select></div>
       <div class="col-6 col-lg-3"><select id="lCat" class="form-select" style="min-width:0" aria-label="Categoria">
-        <option value="">Todas as categorias</option>${grupo('despesa', 'Despesas')}${grupo('receita', 'Receitas')}
+        <option value="">Categorias</option>${grupo('despesa', 'Despesas')}${grupo('receita', 'Receitas')}
       </select></div>`;
     chips.parentNode.insertBefore(box, chips);
     const mudar = () => { extra.forma = box.querySelector('#lForma').value; extra.categoria = box.querySelector('#lCat').value; P.recarregar(); };
