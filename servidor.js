@@ -2582,3 +2582,64 @@ Modulos.ordemContas = {
 
 // Nome amigável no Histórico e na barra "Desfazer"
 if (typeof Auditoria !== 'undefined' && Auditoria.ROTULOS) Auditoria.ROTULOS['ordemContas.salvar'] = 'Ordem das contas';
+
+/* ---------- Fixa mensal "sem data para acabar" (até cancelar) ---------- */
+var SemFim = {
+  CHAVE: 'prumo_sem_fim',
+  MANTER: 12,   // sempre 12 meses à frente
+  grupos: function () {
+    try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SemFim.CHAVE) || '[]'); } catch (e) { return []; }
+  },
+  gravar: function (lista) {
+    PropertiesService.getScriptProperties().setProperty(SemFim.CHAVE, JSON.stringify(lista));
+  },
+  marcar: function (grupoId) {
+    var l = SemFim.grupos();
+    if (grupoId && l.indexOf(grupoId) < 0) { l.push(grupoId); SemFim.gravar(l); }
+  },
+  /** Cria os meses que faltam para manter 12 cobranças futuras. Se todas as futuras foram excluídas, a cobrança foi cancelada. */
+  estender: function () {
+    var lista = SemFim.grupos(), ficam = [], criados = 0, hoje = Util.hoje(), repo = Lancamentos.repo();
+    lista.forEach(function (g) {
+      var itens = repo.todos(function (l) { return l.grupoId === g; })
+        .sort(function (a, b) { return (Number(a.parcela) || 0) - (Number(b.parcela) || 0); });
+      var futuros = itens.filter(function (l) { return l.data > hoje; }).length;   // depois de hoje
+      if (!itens.length || !futuros) return;          // cancelada: para de criar
+      ficam.push(g);
+      var primeiro = itens[0], ultimo = itens[itens.length - 1];
+      var conta = ultimo.contaId ? Contas.repo().porId(ultimo.contaId) : null;
+      var novos = [], n = Number(ultimo.parcela) || itens.length;
+      for (var k = futuros; k < SemFim.MANTER; k++) {
+        n++;
+        var l = {
+          tipo: ultimo.tipo, descricao: ultimo.descricao, categoriaId: ultimo.categoriaId, formaPagamento: ultimo.formaPagamento,
+          obs: '', valor: ultimo.valor, data: Util.addMeses(primeiro.data, n - 1), status: 'pendente',
+          grupoId: g, parcela: n, totalParcelas: n, recorrencia: 'mensal'
+        };
+        Lancamentos.aplicarConta_(l, conta);
+        novos.push(l);
+      }
+      if (novos.length) { repo.inserir(novos); criados += novos.length; }
+    });
+    if (ficam.length !== lista.length) SemFim.gravar(ficam);
+    return { criados: criados, ativas: ficam.length };
+  }
+};
+
+(function () {
+  var criarOriginal = Modulos.lancamentos.acoes.criar;
+  Modulos.lancamentos.acoes.criar = function (d) {
+    if (d && d.semFim && d.modo === 'recorrente') d.meses = SemFim.MANTER;
+    var r = criarOriginal.apply(this, arguments);
+    if (d && d.semFim && d.modo === 'recorrente' && r && r.primeiro) SemFim.marcar(r.primeiro.grupoId);
+    return r;
+  };
+})();
+
+Modulos.semFim = {
+  acoes: {
+    estender: function () { return SemFim.estender(); },
+    listar: function () { return { grupos: SemFim.grupos() }; }
+  }
+};
+if (typeof Auditoria !== 'undefined' && Auditoria.ROTULOS) Auditoria.ROTULOS['semFim.estender'] = 'Cobrança fixa sem fim (meses seguintes)';
