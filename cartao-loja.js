@@ -105,13 +105,43 @@
   if (alvo) new MutationObserver(() => { try { melhorarFormulario(alvo); melhorarFatura(alvo); botaoBaixarFatura(alvo); } catch (e) { console.error('[Prumo]', e); } })
     .observe(alvo, { childList: true, subtree: true });
 
+  // ---------- Cartão: linha "Próxima fatura" ----------
+  const estilo = document.createElement('style');
+  estilo.textContent = `.cv-prox{display:flex;align-items:center;gap:6px;width:100%;margin-top:8px;padding:7px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.28);
+      background:rgba(255,255,255,.12);color:inherit;font:inherit;font-size:13px;text-align:left}
+    .cv-prox:hover{background:rgba(255,255,255,.2)} .cv-prox b{margin-left:auto;font-weight:800;white-space:nowrap} .cv-prox span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .cartao-vis .cv-sub.d-flex{display:flex !important;justify-content:space-between;flex-wrap:wrap;column-gap:14px !important}`;
+  document.head.appendChild(estilo);
+  function proximaFatura(el) {
+    const lancs = Lancamentos.repo().todos(), transfs = Transferencias.repo().todos();
+    el.querySelectorAll('.cartao-vis').forEach(card => {
+      const b = card.querySelector('[data-fatura]');
+      if (!b || card.querySelector('.cv-prox')) return;
+      const conta = Contas.repo().porId(b.dataset.fatura);
+      if (!conta) return;
+      const mes = mesMais(b.dataset.mes, 1);
+      const f = Contas.fatura(conta, mes, lancs, transfs);
+      const linha = document.createElement('button');
+      linha.type = 'button'; linha.className = 'cv-prox';
+      linha.setAttribute('aria-label', 'Ver a próxima fatura, de ' + UI.nomeMes(mes));
+      linha.innerHTML = `<i class="bi bi-calendar-event"></i><span>Próxima: ${UI.nomeMes(mes).slice(0, 3)} · vence ${curta(f.vencimento)}</span><b>${UI.moeda(f.total)}</b><i class="bi bi-chevron-right"></i>`;
+      linha.onclick = () => P.contasUI.verFatura(conta.id, mes);
+      const valor = card.querySelector('.cv-valor');
+      (valor ? valor.parentNode : b.parentNode).after(linha);
+    });
+  }
+
   // ---------- Aba Contas: "Melhor dia de compra 12 · vence dia 22" ----------
   const v = P.views.contas;
   if (v) {
     const original = v.render;
     v.render = async function (el) {
       const r = await original.apply(this, arguments);
-      el.querySelectorAll('.cv-sub').forEach(s => { s.textContent = s.textContent.replace(/^Fecha dia (\d+) · vence dia (\d+)$/, 'Melhor dia de compra $1 · vence dia $2'); });
+      el.querySelectorAll('.cv-sub').forEach(s => {
+        const m = s.children.length === 0 && s.textContent.match(/^Fecha dia (\d+) · vence dia (\d+)$/);
+        if (m) s.textContent = 'Melhor dia de compra ' + m[1] + ' · vence dia ' + m[2];
+      });
+      try { proximaFatura(el); } catch (e) { console.error('[Prumo]', e); }
       return r;
     };
   }
