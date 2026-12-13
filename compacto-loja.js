@@ -16,8 +16,10 @@
     .side { padding: 16px 14px; }
     .side-brand { padding: 2px 10px 14px; }
     .side-acoes { display: flex; gap: 8px; margin-bottom: 12px; }
-    .side-acoes .side-novo { margin: 0; flex: 1; min-width: 0; white-space: nowrap; }
-    .side-acoes [data-acao="voz"] { flex: none; width: 46px; margin: 0 !important; padding: 0; display: grid; place-items: center; font-size: 18px; }
+    .side-acoes .side-novo { margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-size: 14px; padding-left: 8px; padding-right: 8px; display: flex; align-items: center; justify-content: center; gap: 5px; }
+    .side-acoes .side-novo i { flex: none; }
+    .side-acoes [data-acao="voz"] { flex: none; width: 42px; margin: 0 !important; padding: 0; display: grid; place-items: center; font-size: 17px; }
     .side-nav { gap: 2px; }
     .side-link { padding: 8px 12px; }
     .side-rodape { gap: 2px; padding-top: 8px; }
