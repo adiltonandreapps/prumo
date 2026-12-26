@@ -24,6 +24,42 @@
     .side-link { padding: 8px 12px; }
     .side-rodape { gap: 2px; padding-top: 8px; }
   }
+
+  /* ---- Folhas (janelas) e formulário de lançamento mais compactos ---- */
+  .sheet .modal-header { padding: 12px 18px 8px; }
+  .sheet .modal-title { font-size: 18px; }
+  .sheet .modal-header .btn-icone { width: 36px; height: 36px; }
+  .sheet .modal-body { padding: 8px 18px 14px; }
+  .sheet .modal-footer { padding: 10px 18px calc(10px + var(--safe-b)); }
+  .sheet .modal-footer .btn-lg { padding-top: 9px; padding-bottom: 9px; font-size: 16px; border-radius: 14px; }
+  .sheet .lbl { margin: 10px 0 5px; font-size: 12px; }
+  .sheet .seg { padding: 3px; gap: 3px; border-radius: 13px; }
+  .sheet .seg button { padding: 6px 8px; font-size: 13px; border-radius: 10px; }
+  .sheet .chips { gap: 6px; }
+  .sheet .chip { padding: 5px 11px; font-size: 12.5px; }
+  .sheet .form-control, .sheet .form-select { padding-top: 7px; padding-bottom: 7px; font-size: 14px; min-height: 0; border-radius: 12px; }
+  .sheet .valor-box { padding: 4px 0 0; }
+  .sheet .valor-box span { font-size: 18px; }
+  .sheet .valor-input { font-size: clamp(34px, 9vw, 42px); }
+  .sheet #fValorDica:empty { display: none; }
+  .sheet #fValorDica { min-height: 14px !important; margin-bottom: 4px !important; font-size: 12px !important; }
+  .sheet .cat-grid { gap: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sheet .cat-btn { min-width: 0; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; }
+  .sheet .cat-btn { min-height: 0; padding: 7px 3px 6px; gap: 4px; border-radius: 13px; font-size: 10.5px; }
+  .sheet .cat-btn .ic { width: 28px; height: 28px; border-radius: 9px; font-size: 14px; }
+  .sheet details.mt-3 { margin-top: 10px !important; }
+  .sheet .previa { margin-top: 8px; padding: 8px 10px; font-size: 12.5px; }
+  .sheet .stepper input { height: 36px; }
+  .sheet .stepper button { width: 36px; height: 36px; }
+  @media (min-width: 400px) { .sheet .cat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  @media (min-width: 576px) {
+    .sheet .modal-dialog { max-width: 560px; margin-top: 16px; margin-bottom: 16px; }
+    .sheet .modal-dialog-scrollable .modal-content, .sheet .modal-content { max-height: calc(100vh - 32px); }
+    .sheet .cat-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  }
+  @media (max-width: 575.98px) {
+    .sheet .cat-btn { font-size: 10px; padding-left: 2px; padding-right: 2px; }
+  }
   .grid-auto.contas-compacto { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
   .conta-card { padding: 12px 14px; }
   .conta-card .ic { width: 36px; height: 36px; border-radius: 12px; font-size: 16px; }
