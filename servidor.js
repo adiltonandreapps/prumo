@@ -2643,3 +2643,39 @@ Modulos.semFim = {
   }
 };
 if (typeof Auditoria !== 'undefined' && Auditoria.ROTULOS) Auditoria.ROTULOS['semFim.estender'] = 'Cobrança fixa sem fim (meses seguintes)';
+
+/* ---------- Data do pagamento informada no formulário ("Pago em") ---------- */
+(function () {
+  function dataPago_(d, l) {
+    var h = Util.hoje();
+    if (d && d.pagoEm) {
+      var v = Util.data(d.pagoEm, 'Data do pagamento');
+      if (v > h) throw Util.erro('A data do pagamento não pode ser depois de hoje.');
+      return v;
+    }
+    if (l.pagoEm) return String(l.pagoEm).slice(0, 10);
+    return l.data && l.data < h ? l.data : h;
+  }
+  var acoes = Modulos.lancamentos.acoes;
+  var criarAntes = acoes.criar;
+  acoes.criar = function (d) {
+    var r = criarAntes.apply(this, arguments);
+    var l = r && r.primeiro && Lancamentos.repo().porId(r.primeiro.id);
+    if (l && l.status === 'pago' && !(l.contaId && Contas.ehCartao(l.contaId))) {
+      Lancamentos.repo().atualizar(l.id, { pagoEm: dataPago_(d, { data: l.data }) });
+    }
+    return r;
+  };
+  var atualizarAntes = acoes.atualizar;
+  acoes.atualizar = function (d) {
+    var r = atualizarAntes.apply(this, arguments);
+    var l = Lancamentos.repo().porId(d.id);
+    if (l && !(l.contaId && Contas.ehCartao(l.contaId))) {
+      if (l.status === 'pago') {
+        var v = dataPago_(d, l);
+        if (String(l.pagoEm || '').slice(0, 10) !== v) Lancamentos.repo().atualizar(l.id, { pagoEm: v });
+      } else if (l.pagoEm && 'status' in d) Lancamentos.repo().atualizar(l.id, { pagoEm: '' });
+    }
+    return r;
+  };
+})();
