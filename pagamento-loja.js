@@ -27,7 +27,7 @@
     if (!l) return null;
     const d = box.querySelector('#fData');
     if (titulo && !/editar/i.test(titulo.textContent)) return null;
-    return d && d.defaultValue === l.data ? l : null;
+    return d && (d.defaultValue === l.data || d.defaultValue === l.vencimento) ? l : null;
   }
 
   function melhorar(box) {
@@ -39,6 +39,7 @@
     const ver = (el, on) => { if (el.hidden === !on) return; el.hidden = !on; };
     const txt = (el, t) => { if (el.textContent !== t) el.textContent = t; };
     const l = itemEditado(box);
+    if (l && l.vencimento) { fData.value = l.vencimento; fData.defaultValue = l.vencimento; fData.dispatchEvent(new Event('change')); }
 
     const area = document.createElement('div');
     area.id = 'fPagoBox'; area.hidden = true;
@@ -82,12 +83,41 @@
         dados = Object.assign({}, dados, { pagoEm: campo.value });
       }
     }
+    if (acao === 'lancamentos.atualizar' && dados && dados.id && conhecidos[dados.id] && conhecidos[dados.id].vencimento &&
+        dados.data === conhecidos[dados.id].data) dados = Object.assign({}, dados, { data: conhecidos[dados.id].vencimento });
     const r = await apiOriginal.call(this, acao, dados);
     if (acao === 'lancamentos.listar' && Array.isArray(r)) r.forEach(l => { conhecidos[l.id] = l; });
     return r;
   };
 
+  // Extrato: conta paga aparece no dia do pagamento; mostra o vencimento original
+  function marcarLista() {
+    document.querySelectorAll('#lLista .item[data-id]').forEach(it => {
+      const l = conhecidos[it.dataset.id];
+      if (!l || !l.vencimento || it.querySelector('.tag-venc')) return;
+      const sub = it.querySelector('.item-sub'); if (!sub) return;
+      const t = document.createElement('span');
+      t.className = 'tag tag-venc'; t.textContent = 'venc. ' + dm(l.vencimento).slice(0, 5);
+      sub.appendChild(document.createTextNode(' ')); sub.appendChild(t);
+    });
+  }
+  function ajustarDetalhes(box) {
+    const tit = box.querySelector('.modal-title');
+    if (!tit || tit.textContent.trim() !== 'Detalhes') return;
+    const l = ultimoId && conhecidos[ultimoId];
+    if (!l || !l.vencimento) return;
+    box.querySelectorAll('.detalhe-lista li').forEach(li => {
+      const sp = li.querySelector('span'), b = li.querySelector('b');
+      if (sp && b && sp.textContent.trim() === 'Vencimento' && b.dataset.venc !== '1') { b.textContent = dm(l.vencimento); b.dataset.venc = '1'; }
+    });
+  }
+  let agendado = false;
+  new MutationObserver(() => {
+    if (agendado) return; agendado = true;
+    requestAnimationFrame(() => { agendado = false; try { marcarLista(); } catch (e) { console.error('[Prumo]', e); } });
+  }).observe(document.body, { childList: true, subtree: true });
+
   const alvo = document.getElementById('sheetConteudo');
-  if (alvo) new MutationObserver(() => { try { melhorar(alvo); } catch (e) { console.error('[Prumo]', e); } })
+  if (alvo) new MutationObserver(() => { try { melhorar(alvo); ajustarDetalhes(alvo); } catch (e) { console.error('[Prumo]', e); } })
     .observe(alvo, { childList: true, subtree: true });
 })(window);

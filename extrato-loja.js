@@ -58,7 +58,8 @@
     const formaOk = l => !f.forma || (f.forma === 'credito' ? (cartao(l.contaId) || l.formaPagamento === 'credito') : (l.formaPagamento === f.forma && !cartao(l.contaId)));
     Lancamentos.repo().todos().forEach(l => {
       if (f.fatura) { if (l.contaId !== f.fatura.contaId || l.faturaMes !== f.fatura.mes || l.tipo !== 'despesa') return; }
-      else if (!l.data || l.data < f.de || l.data > f.ate) return;
+      const dt = (l.status === 'pago' && l.pagoEm && !cartao(l.contaId) && /^\d{4}-\d{2}-\d{2}/.test(String(l.pagoEm))) ? String(l.pagoEm).slice(0, 10) : l.data;
+      if (!f.fatura && (!dt || dt < f.de || dt > f.ate)) return;
       if (f.tipo !== 'tudo' && f.tipo !== l.tipo) return;
       if (f.situacao !== 'todos' && f.situacao !== l.status) return;
       if (f.conta && l.contaId !== f.conta) return;
@@ -67,7 +68,7 @@
       if (termo && !semAcento(l.descricao + ' ' + (l.obs || '') + ' ' + (cats[l.categoriaId] || '')).includes(termo)) return;
       const v = Number(l.valor) || 0;
       linhas.push({
-        data: l.data, tipo: l.tipo,
+        data: f.fatura ? l.data : dt, tipo: l.tipo,
         descricao: (l.descricao || cats[l.categoriaId] || '') + (Number(l.totalParcelas) > 1 && l.recorrencia !== 'mensal' ? ' (' + l.parcela + '/' + l.totalParcelas + ')' : ''),
         categoria: cats[l.categoriaId] || '', conta: contas[l.contaId] || '', forma: FORMAS[l.formaPagamento] || '',
         fixo: l.recorrencia === 'mensal',

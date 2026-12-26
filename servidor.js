@@ -2679,3 +2679,32 @@ if (typeof Auditoria !== 'undefined' && Auditoria.ROTULOS) Auditoria.ROTULOS['se
     return r;
   };
 })();
+
+/* ---------- Extrato pela data do pagamento ----------
+ * Conta paga (fora do cartão) aparece no Extrato no dia em que foi paga ("Pago em").
+ * O vencimento original continua gravado e vai junto no campo "vencimento". */
+var DataPagamento = {
+  cartoes_: function () {
+    var m = {}; Contas.repo().todos().forEach(function (c) { if (c.tipo === 'credito') m[c.id] = 1; }); return m;
+  },
+  efetiva: function (l, cartoes) {
+    if (l.status === 'pago' && l.pagoEm && !(l.contaId && cartoes[l.contaId])) {
+      var p = String(l.pagoEm).slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return p;
+    }
+    return l.data;
+  }
+};
+(function () {
+  Modulos.lancamentos.acoes.listar = function (d) {
+    var mes = Util.mes(d.mes || Util.mesAtual()), cartoes = DataPagamento.cartoes_();
+    return Lancamentos.repo().todos().map(function (l) {
+      var ef = DataPagamento.efetiva(l, cartoes);
+      if (Util.mesDe(ef) !== mes) return null;
+      return ef === l.data ? l : Object.assign({}, l, { data: ef, vencimento: l.data });
+    }).filter(Boolean).sort(function (a, b) {
+      if (a.data !== b.data) return a.data < b.data ? 1 : -1;
+      return a.criadoEm < b.criadoEm ? 1 : -1;
+    });
+  };
+})();
