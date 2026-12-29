@@ -99,11 +99,20 @@
 
   // Cache só na memória deste aparelho (sessão, tentativas de PIN)
   const cache = {};
+  // As tentativas de PIN ficam no aparelho: recarregar a página não zera o bloqueio.
+  const FICA = { prumo_tent: 'prumoLojaTentativas' };
   G.CacheService = {
     getScriptCache: () => ({
-      get: k => { const e = cache[k]; return e && e.ate > Date.now() ? e.v : null; },
-      put: (k, v, s) => { cache[k] = { v: String(v), ate: Date.now() + (s || 600) * 1000 }; },
-      remove: k => { delete cache[k]; }
+      get: k => {
+        let e = cache[k];
+        if (FICA[k]) try { e = JSON.parse(localStorage.getItem(FICA[k]) || 'null') || e; } catch (x) { }
+        return e && e.ate > Date.now() ? e.v : null;
+      },
+      put: (k, v, s) => {
+        cache[k] = { v: String(v), ate: Date.now() + (s || 600) * 1000 };
+        if (FICA[k]) try { localStorage.setItem(FICA[k], JSON.stringify(cache[k])); } catch (x) { }
+      },
+      remove: k => { delete cache[k]; if (FICA[k]) try { localStorage.removeItem(FICA[k]); } catch (x) { } }
     })
   };
   G.LockService = { getScriptLock: () => ({ waitLock() { }, releaseLock() { }, tryLock: () => true }) };

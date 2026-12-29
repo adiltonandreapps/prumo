@@ -214,66 +214,99 @@
   }
 
   async function carregarDados() {
-    const info = await req(API_S + Loja.planilhaId + '?fields=spreadsheetUrl,sheets.properties(title)');
-    const nomes = info.sheets.map(s => s.properties.title);
-    D.url = info.spreadsheetUrl || ('https://docs.google.com/spreadsheets/d/' + Loja.planilhaId);
-    D.abas = {}; D.ordem = []; D.props = {};
-    D.existentes = {};
-    nomes.forEach(n => { D.existentes[n] = true; });
+    const versao = Loja._versao || 0;
+    if (Loja._pendentes > 0) return false;
+    const info = await req(API_S + Loja.planilhaId + '?fields=spreadsheetUrl,sheets.properties(sheetId,title)');
+    const nomes = info.sheets.map(s => s.properties.title), abas = {}, ordem = [], base = {};
+    let config = [];
     const uteis = nomes.filter(n => !/^(Página|Sheet|Plan|Planilha)\d+$/i.test(n));
     if (uteis.length) {
       const qs = uteis.map(n => 'ranges=' + encodeURIComponent(faixa(n))).join('&');
       const r = await req(API_S + Loja.planilhaId + '/values:batchGet?' + qs + '&valueRenderOption=UNFORMATTED_VALUE&majorDimension=ROWS');
       (r.valueRanges || []).forEach((vr, i) => {
         const nome = uteis[i], vals = vr.values || [];
-        if (nome === ABA_CONFIG) vals.slice(1).forEach(l => { if (l[0]) D.props[l[0]] = l[1] === undefined ? '' : String(l[1]); });
-        else { D.abas[nome] = vals; D.ordem.push(nome); }
+        if (nome === ABA_CONFIG) config = vals; else { abas[nome] = vals; ordem.push(nome); }
       });
     }
-    Loja.tamanhos = {};
-    uteis.forEach(n => medir(n, n === ABA_CONFIG ? [['chave', 'valor']].concat(Object.keys(D.props).map(k => [k, D.props[k]])) : D.abas[n] || []));
-    D.limparMarcas();
+    if (D.temMudancas() || Loja._pendentes > 0 || versao !== (Loja._versao || 0)) return false;          // lançou algo enquanto a planilha era lida: não troca por cima
+    D.url = info.spreadsheetUrl || ('https://docs.google.com/spreadsheets/d/' + Loja.planilhaId);
+    D.abas = abas; D.ordem = ordem;
+    Loja.ids = {};
+    info.sheets.forEach(s => { Loja.ids[s.properties.title] = s.properties.sheetId; });
+    ordem.forEach(n => { base[n] = J.copiar(abas[n]); });
+    porConfig(config);
+    base[ABA_CONFIG] = linhasConfig();
+    Loja.base = base;                           // como estava na planilha: serve para saber o que mudou aqui
+    D.limparMarcas(); esquecerLidos();
     Loja.carregadoEm = Date.now();
+    retomarPendentes();
+    return true;
   }
-  function medir(n, valores) {
-    Loja.tamanhos = Loja.tamanhos || {};
-    Loja.tamanhos[n] = { l: valores.length, c: valores.reduce((m, l) => Math.max(m, (l || []).length), 0) };
-  }
-  /** Completa com células vazias o que sobrou da versão anterior: limpar e gravar numa chamada só. */
-  function cobrir(n, valores) {
-    const ant = (Loja.tamanhos || {})[n] || { l: 0, c: 0 };
-    const larg = Math.max(ant.c, valores.reduce((m, l) => Math.max(m, l.length), 0), 1);
-    const linhas = valores.map(l => l.concat(Array(larg - l.length).fill('')));
-    while (linhas.length < ant.l) linhas.push(Array(larg).fill(''));
-    return linhas.length ? linhas : [['']];
+  const J = G.PrumoJuntar;
+  function porConfig(linhas) { D.props = {}; linhas.slice(1).forEach(l => { if (l && l[0]) D.props[l[0]] = l[1] === undefined ? '' : String(l[1]); }); }
+  const linhasConfig = () => [['chave', 'valor']].concat(Object.keys(D.props).sort().map(k => [k, D.props[k]]));
+  const linhasDe = n => (n === ABA_CONFIG ? linhasConfig() : J.copiar(D.abas[n]));
+  /** Os módulos guardam uma cópia do que leram; depois de trocar os dados, precisam ler de novo. */
+  function esquecerLidos() { if (G.Db) G.Db._repos = {}; }
+
+  // ---------------- O que ainda não chegou na planilha fica guardado no aparelho ----------------
+  const PENDENTES = 'prumoLojaPendentes';
+  function abasSujas() { const l = Object.keys(D.sujas); if (D.propsSujas) l.push(ABA_CONFIG); return l; }
+  function guardarPendentes(m) { LS.gravar(PENDENTES, JSON.stringify({ planilha: Loja.planilhaId, abas: m })); }
+  /** O app foi fechado antes de salvar: aplica de novo o que ficou guardado. */
+  function retomarPendentes() {
+    let p = null;
+    try { p = JSON.parse(LS.ler(PENDENTES) || 'null'); } catch (e) { }
+    if (!p || p.planilha !== Loja.planilhaId) return;
+    Object.keys(p.abas).forEach(n => {
+      const r = J.aplicar(linhasDe(n), p.abas[n].cab, p.abas[n].mudancas);
+      if (!r.trocar.length && !r.novas.length) return;
+      if (n === ABA_CONFIG) { porConfig(r.linhas); D.propsSujas = true; }
+      else { if (!D.abas[n]) D.ordem.push(n); D.abas[n] = r.linhas; D.marcar(n); }
+    });
+    if (D.temMudancas()) setTimeout(tentarSalvar, 300); else LS.gravar(PENDENTES, null);   // só apaga depois de salvo
   }
 
-  /** Envia para a planilha só as abas que mudaram. */
+  /** Junta com a planilha e envia só as linhas que mudaram (juntar-loja.js). */
   async function salvar() {
     if (!D.temMudancas()) return;
-    const abas = Object.keys(D.sujas);
-    if (D.propsSujas) abas.push(ABA_CONFIG);
-    const novas = abas.filter(n => !D.existentes[n]);
-    if (novas.length) {
-      await req(API_S + Loja.planilhaId + ':batchUpdate', { method: 'POST',
-        body: JSON.stringify({ requests: novas.map(n => ({ addSheet: { properties: { title: n } } })) }) });
-      novas.forEach(n => { D.existentes[n] = true; });
-    }
-    const dados = abas.map(n => {
-      let valores;
-      if (n === ABA_CONFIG) valores = [['chave', 'valor']].concat(Object.keys(D.props).sort().map(k => [k, D.props[k]]));
-      else valores = (D.abas[n] || []).map(l => (l || []).map(v => (v === undefined || v === null ? '' : v)));
-      return { n, valores, range: faixa(n) + '!A1', values: cobrir(n, valores) };
+    Loja._versao = (Loja._versao || 0) + 1;
+    const sujas = abasSujas(), mudou = {}, enviado = {};
+    sujas.forEach(n => {
+      enviado[n] = linhasDe(n);
+      mudou[n] = { cab: enviado[n][0] || [], mudancas: J.diferenca(Loja.base[n] || [], enviado[n]) };
     });
+    guardarPendentes(mudou);
     D.limparMarcas();   // novas mudanças durante o envio ficam marcadas para o próximo
     try {
-      await req(API_S + Loja.planilhaId + '/values:batchUpdate', { method: 'POST',
-        body: JSON.stringify({ valueInputOption: 'RAW', data: dados.map(d => ({ range: d.range, values: d.values })) }) });
-      dados.forEach(d => medir(d.n, d.valores));
+      if (navigator.onLine === false) throw erroRede();   // já está guardado no aparelho: não faz a pessoa esperar
+      const novas = sujas.filter(n => Loja.ids[n] === undefined);
+      if (novas.length) {
+        const r = await req(API_S + Loja.planilhaId + ':batchUpdate', { method: 'POST',
+          body: JSON.stringify({ requests: novas.map(n => ({ addSheet: { properties: { title: n } } })) }) });
+        r.replies.forEach(x => { Loja.ids[x.addSheet.properties.title] = x.addSheet.properties.sheetId; });
+      }
+      const lido = await req(API_S + Loja.planilhaId + '/values:batchGet?' + sujas.map(n => 'ranges=' + encodeURIComponent(faixa(n))).join('&') + '&valueRenderOption=UNFORMATTED_VALUE&majorDimension=ROWS');
+      const pronto = {}, pedidos = [];
+      sujas.forEach((n, i) => {
+        pronto[n] = J.aplicar((lido.valueRanges[i] || {}).values || [], mudou[n].cab, mudou[n].mudancas);
+        pedidos.push(...J.pedidos(Loja.ids[n], pronto[n]));
+      });
+      if (pedidos.length) await req(API_S + Loja.planilhaId + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: pedidos }) });
+      sujas.forEach(n => {
+        // Se a pessoa lançou algo durante o envio, essa parte continua por cima do que veio da planilha.
+        const depois = J.diferenca(enviado[n], linhasDe(n)), linhas = depois.length ? J.aplicar(pronto[n].linhas, linhasDe(n)[0], depois).linhas : pronto[n].linhas;
+        Loja.base[n] = J.copiar(pronto[n].linhas);
+        if (n === ABA_CONFIG) porConfig(linhas); else D.abas[n] = J.copiar(linhas);
+      });
+      esquecerLidos();
+      if (!D.temMudancas()) LS.gravar(PENDENTES, null);
+      Loja._falhou = false;
       avisoSalvar(false);
     } catch (e) {
-      abas.forEach(n => { if (n === ABA_CONFIG) D.propsSujas = true; else D.marcar(n); });
-      avisoSalvar(true, e.message);
+      Loja._falhou = true;
+      sujas.forEach(n => { if (n === ABA_CONFIG) D.propsSujas = true; else D.marcar(n); });
+      avisoSalvar(true, e.message, e.rede);
       throw e;
     }
   }
@@ -292,11 +325,12 @@
     return p;
   };
 
-  function avisoSalvar(erro, msg) {
+  function avisoSalvar(erro, msg, rede) {
     let b = document.getElementById('lojaSalvar');
     if (!erro) { if (b) b.classList.remove('on'); return; }
     if (!b) { b = document.createElement('div'); b.id = 'lojaSalvar'; b.className = 'snack'; document.body.appendChild(b); }
-    b.innerHTML = '<span class="text-truncate">Não foi possível salvar na planilha. ' + (msg || '') + '</span><button type="button">Tentar de novo</button>';
+    b.innerHTML = '<span></span><button type="button">Tentar</button>';
+    b.firstChild.textContent = rede ? 'Sem internet. Guardado no aparelho.' : 'Ainda não salvei na planilha. ' + (msg || '');
     b.classList.add('on');
     b.querySelector('button').onclick = () => tentarSalvar();
   }
@@ -372,10 +406,14 @@
   Loja.tela = tela; Loja.logo = logo; Loja.rodape = rodape; Loja.telaCarregando = telaCarregando;
 
   Loja.sairDoGoogle = async function () {
+    if (Loja.planilhaId && D.temMudancas()) {
+      if (G.UI) UI.toast('Há lançamentos que ainda não foram para a planilha. Conecte à internet antes de sair.', 'erro');
+      return;
+    }
     const refresh = LS.ler('prumoLojaChave');
     try { if (refresh && temChave()) await chave({ acao: 'revogar', refresh }); } catch (e) { }
     try { if (Loja.token && google.accounts.oauth2.revoke) google.accounts.oauth2.revoke(Loja.token, () => { }); } catch (e) { }
-    ['prumoLojaToken', 'prumoLojaChave', 'prumoLojaEmail', 'prumoLojaPlanilha', 'prumoLojaJaEntrou', 'prumoLojaLicenca'].forEach(k => LS.gravar(k, null));
+    ['prumoLojaToken', 'prumoLojaChave', 'prumoLojaEmail', 'prumoLojaPlanilha', 'prumoLojaJaEntrou', 'prumoLojaLicenca', PENDENTES].forEach(k => LS.gravar(k, null));
     try { sessionStorage.clear(); } catch (e) { }
     location.reload();
   };
@@ -384,8 +422,8 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || !Loja.planilhaId) return;
     if (D.temMudancas()) return tentarSalvar();
-    if (Date.now() - Loja.carregadoEm > 60000) {
-      Loja.enfileirar(() => Promise.race([carregarDados(), espera(30000)])).then(() => G.Prumo && Prumo.estado.token && Prumo.recarregar && Prumo.recarregar()).catch(() => { });
+    if (Date.now() - Loja.carregadoEm > 20000) {
+      Loja.enfileirar(() => Promise.race([carregarDados(), espera(30000)])).then(feito => feito && G.Prumo && Prumo.estado.token && !document.querySelector('.modal.show') && Prumo.recarregar && Prumo.recarregar()).catch(() => { });
     }
   });
   G.addEventListener('beforeunload', e => { if (D.temMudancas() || Loja._pendentes > 0) { e.preventDefault(); e.returnValue = ''; } });
@@ -408,7 +446,9 @@
             catch (e) { seguro(falha, e); return; }
             // Responde à tela em até 8 s; se o Google estiver lento, o salvamento continua em segundo plano
             // (os dados já estão na memória e o aviso "Tentar de novo" aparece se falhar).
-            await Promise.race([salvarEmOrdem().catch(() => { }), espera(8000)]);
+            // Se o último salvamento falhou, a tela não espera: o que falta já está guardado no aparelho.
+            const salvando = salvarEmOrdem().catch(() => { });
+            await Promise.race([salvando, espera(Loja._falhou ? 250 : 8000)]);
             seguro(ok, r);
           });
         };

@@ -16,5 +16,7 @@
 .lic-faixa i { color: var(--ambar); font-size: 18px; }
 .lic-resumo { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px; border-radius: var(--raio-sm); background: var(--surface-2); margin-bottom: 12px; }
 .lic-resumo span { color: var(--muted); }
+/* Aviso de "ainda não salvou": acima da barra Desfazer, sem cobrir */
+#lojaSalvar { margin-bottom: 72px; width: max-content; max-width: calc(100vw - 28px); }
 .lic-escudo { display: grid; place-items: center; width: 44px; height: 44px; margin: 18px auto 0; color: var(--dim); opacity: .55; font-size: 16px; }
 .lic-escudo:hover, .lic-escudo:focus-visible { opacity: 1; color: var(--text); }
