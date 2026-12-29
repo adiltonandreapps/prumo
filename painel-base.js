@@ -63,14 +63,41 @@ function andamento(v) {
 }
 
 /* ---------- servidor ---------- */
-/* O acesso do Google vale 1 hora. Vencido, o serviço de chave do Prumo renova sem pedir login. */
+/* Login só do painel. Não mexe na conta que está aberta no Prumo e fica só na memória desta página:
+   ao sair ou recarregar, some. Assim dá para abrir o painel até no aparelho de um cliente. */
+var acessoPainel = null, veioDoApp = false;
+try { veioDoApp = sessionStorage.getItem('prumoPainel') === '1'; sessionStorage.removeItem('prumoPainel'); } catch (e) { console.info('Sem memória no navegador'); }
+function entrarNoPainel() {
+  return new Promise(function (ok, falha) {
+    if (!(window.google && google.accounts && google.accounts.oauth2)) return falha(new Error('O login do Google ainda não carregou. Confira a internet e tente de novo.'));
+    google.accounts.oauth2.initTokenClient({
+      client_id: window.PRUMO_LOJA.CLIENT_ID, scope: 'openid email profile', include_granted_scopes: false,
+      callback: function (r) {
+        if (!r || !r.access_token) return falha(new Error('Não foi possível entrar com o Google.'));
+        acessoPainel = { t: r.access_token, e: Date.now() + (Number(r.expires_in) || 3600) * 1000 - 60000 }; ok();
+      },
+      error_callback: function (e) { falha(new Error(e && e.type === 'popup_closed' ? 'Login cancelado.' : 'O navegador não abriu a janela do Google. Libere pop-ups e tente de novo.')); }
+    }).requestAccessToken({ prompt: 'select_account' });
+  });
+}
+function pedeLogin(msg) { var e = new Error(msg || ''); e.codigo = 'PAINEL'; return e; }
+/* Voltar para esta página pelo navegador não pode reabrir o painel já fechado. */
+window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+
+/* Vindo de dentro do Prumo, com o PIN digitado, tenta a conta que já está aberta nele.
+   O acesso do Google vale 1 hora. Vencido, o serviço de chave do Prumo renova sem pedir login. */
 async function acessoGoogle() {
+  if (acessoPainel) {
+    if (acessoPainel.e > Date.now()) return acessoPainel.t;
+    acessoPainel = null; throw pedeLogin('O acesso venceu. Entre de novo.');
+  }
+  if (!veioDoApp) throw pedeLogin();
   var CFG = window.PRUMO_LOJA, t = null, k = '';
   try { t = JSON.parse(localStorage.getItem('prumoLojaToken')); k = localStorage.getItem('prumoLojaChave'); } catch (e) { console.info('Sem memória no navegador'); }
   if (t && t.t && t.e > Date.now()) return t.t;
   var j = {};
   if (k) try { j = await (await fetch(CFG.CHAVE_URL, { method: 'POST', body: JSON.stringify({ acao: 'renovar', refresh: k }) })).json(); } catch (e) { throw new Error('Sem conexão com o Google. Confira a internet e tente de novo.'); }
-  if (!j.access_token) { var e = new Error('Entre no Prumo com a conta Google e abra o painel de novo.'); e.codigo = 'PAINEL'; throw e; }
+  if (!j.access_token) throw pedeLogin();
   localStorage.setItem('prumoLojaToken', JSON.stringify({ t: j.access_token, e: Date.now() + (Number(j.expires_in) || 3600) * 1000 - 120000 }));
   return j.access_token;
 }

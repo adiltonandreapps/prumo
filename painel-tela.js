@@ -163,12 +163,20 @@ async function carregar() { D = await chamar('painel'); aba = 'clientes'; if (wi
 return {
   abrir: function (voltar) {
     sair = voltar; tampa('Abrindo o painel…');
-    carregar().then(function () { window.MODO = 'painel'; desenhar(); scrollTo(0, 0); }).catch(function (e) { falhou(e); }).then(function () { tampa(); });
+    carregar().then(function () { window.MODO = 'painel'; desenhar(); scrollTo(0, 0); }).catch(function (e) { if (!/^(PAINEL|SESSAO)$/.test(e.codigo)) voltar(e.message); }).then(function () { tampa(); });
   }
 };
 })();
-/* Sem permissão ou sem login, mostra o motivo e o caminho de volta, sem dizer mais nada. */
-Painel.abrir(function (motivo) {
-  if (!motivo) { location.href = './'; return; }
-  $('#app').innerHTML = '<div class="entrada"><div><div class="cartao"><h2>Painel fechado</h2><p>' + esc(motivo) + '</p><a class="bt p t" href="./">Voltar ao Prumo</a></div></div></div>';
-});
+/* Sem permissão ou sem login: pede a conta do desenvolvedor. motivo undefined = saiu pelo botão Meu app. */
+function portaPainel(motivo) {
+  if (motivo === undefined) { location.href = './'; return; }
+  var deApp = veioDoApp && !acessoPainel && /^Só o desenvolvedor/.test(motivo);   // a conta do Prumo não é a do painel: só pede o login
+  acessoPainel = null; veioDoApp = false; window.MODO = '';
+  $('#app').innerHTML = '<div class="entrada"><div><div class="cartao"><h2>Área do desenvolvedor</h2><p>Entre com a conta Google do desenvolvedor. A conta aberta no Prumo continua a mesma.</p><p class="erro" role="alert">' + esc(deApp ? '' : motivo) + '</p>' +
+    '<button class="bt p t" type="button" id="entrarPainel">Entrar com Google</button><a class="bt t" href="./">Voltar ao Prumo</a></div></div></div>';
+  $('#entrarPainel').onclick = function () {
+    $('.erro').textContent = '';
+    entrarNoPainel().then(function () { Painel.abrir(portaPainel); }, function (e) { $('.erro').textContent = e.message; });
+  };
+}
+Painel.abrir(portaPainel);

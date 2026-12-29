@@ -34,6 +34,7 @@
     atual = l;
     if (salvar) try { localStorage.setItem(CHAVE, JSON.stringify({ l, em: Date.now() })); } catch (e) { console.info('Sem memória no navegador'); }
     faixa();
+    escudo(document.querySelector('#lock .lock-card'));   // também na tela do PIN
     return l;
   }
   /* A data vale mesmo com o app aberto há dias ou sem falar com a central. */
@@ -187,10 +188,24 @@
       }
     });
   }
-  /* Só existe na conta do desenvolvedor, e a central confere de novo ao abrir o painel. */
+  /* O escudinho só aparece nas contas do desenvolvedor. Em qualquer conta, 5 toques seguidos no
+     símbolo do Prumo também levam ao painel. Nenhum dos dois dá acesso: quem decide é a central. */
+  function marcarVinda() {   // veio de dentro do app, com o PIN já digitado
+    try { if (P.estado.token) sessionStorage.setItem('prumoPainel', '1'); else sessionStorage.removeItem('prumoPainel'); } catch (e) { console.info('Sem memória no navegador'); }
+  }
+  document.addEventListener('click', e => { if (e.target.closest('.lic-escudo')) marcarVinda(); }, true);
+  let toques = [];
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.lock-brand,.side-brand,.topo-logo')) { toques = []; return; }
+    toques = toques.filter(t => Date.now() - t < 3000).concat(Date.now());
+    if (toques.length < 5) return;
+    toques = []; marcarVinda(); location.href = 'painel.html';
+  }, true);
   function escudo(el) {
-    if (!atual || !atual.painel || el.querySelector('.lic-escudo')) return;
-    el.insertAdjacentHTML('beforeend', '<a class="lic-escudo" href="painel.html" title="Painel do desenvolvedor" aria-label="Painel do desenvolvedor"><i class="bi bi-shield-check"></i></a>');
+    if (!el) return;
+    const tem = el.querySelector('.lic-escudo');
+    if (!atual || !atual.painel) { if (tem) tem.remove(); return; }
+    if (!tem) el.insertAdjacentHTML('beforeend', '<a class="lic-escudo" href="painel.html" title="Painel do desenvolvedor" aria-label="Painel do desenvolvedor"><i class="bi bi-shield-check"></i></a>');
   }
   ['ajustes', 'sobre'].forEach(id => {
     const v = P.views[id];
