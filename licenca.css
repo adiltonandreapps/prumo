@@ -23,3 +23,6 @@
 #lojaSalvar { margin-bottom: 72px; width: max-content; max-width: calc(100vw - 28px); }
 .lic-escudo { display: grid; place-items: center; width: 44px; height: 44px; margin: 18px auto 0; color: var(--dim); opacity: .55; font-size: 16px; }
 .lic-escudo:hover, .lic-escudo:focus-visible { opacity: 1; color: var(--text); }
+/* Na tela de entrada, a janela "Instale o Prumo" precisa abrir na frente */
+body:has(#lojaEntrada:not([hidden])) .modal { z-index: 3700; }
+body:has(#lojaEntrada:not([hidden])) .modal-backdrop { z-index: 3600; }

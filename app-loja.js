@@ -40,14 +40,18 @@
   const logo = '<div class="lock-brand"><svg viewBox="0 0 48 64" class="prumo-logo" aria-hidden="true"><line x1="24" y1="2" x2="24" y2="34" /><path d="M24 34 L38 48 L24 62 L10 48 Z" /></svg><span>Prumo</span></div>';
   const rodape = () => { const a = (G.PRUMO_INFO || {}).autor || {}; return '<p class="lock-autor">© ' + (a.ano || '') + ' ' + (a.nome || '') + ' · <a href="politica.html">Privacidade</a> · <a href="termos.html">Termos</a></p>'; };
 
+  const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   function telaLogin(msg, voltando) {
     const el = tela(logo +
       '<h1 class="lock-titulo">Suas finanças no rumo certo</h1>' +
       '<p class="lock-sub">Entre com sua conta Google. Seus dados ficam numa planilha <b>no seu próprio Google Drive</b>: só você tem acesso.</p>' +
       '<button class="btn btn-prumo btn-lg w-100" id="lojaGoogle"><i class="bi bi-google"></i> ' + (voltando ? 'Continuar com Google' : 'Entrar com Google') + '</button>' +
       '<div class="lock-msg mt-3" id="lojaMsg">' + (msg || '') + '</div>' +
-      '<p class="lock-rodape"><i class="bi bi-shield-lock"></i> O Prumo só acessa os arquivos que ele mesmo cria no seu Drive.</p>' + rodape());
+      '<p class="lock-rodape"><i class="bi bi-shield-lock"></i> O Prumo só acessa os arquivos que ele mesmo cria no seu Drive.</p>' +
+      (G.Prumo && Prumo.instalar && !instalado() ? '<button class="btn btn-suave w-100 mt-3" id="lojaInstalar"><i class="bi bi-phone"></i> Instalar no celular</button>' : '') + rodape());
     el.querySelector('#lojaGoogle').onclick = () => entrar(!voltando);
+    const i = el.querySelector('#lojaInstalar');
+    if (i) i.onclick = () => Prumo.instalar.mostrar();
   }
   function telaCarregando(txt) {
     tela(logo + '<div class="spinner-border mt-2" role="status"></div><p class="lock-sub mt-3">' + txt + '</p>');
