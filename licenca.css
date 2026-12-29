@@ -1,0 +1,20 @@
+/* Assinatura e escudinho · Prumo · © 2026 Adilton Andre */
+.lic-conta { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; margin: 0 0 16px; }
+.lic-link { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; }
+.lic-form { text-align: left; margin-top: 14px; }
+.lic-form [hidden] { display: none; }
+.lic-op { display: flex; gap: 12px; align-items: flex-start; border: 1.5px solid var(--line-2); border-radius: var(--raio-sm); padding: 13px; margin-bottom: 10px; cursor: pointer; background: var(--surface); }
+.lic-op:has(input:checked) { border-color: var(--lima); background: var(--surface-2); }
+.lic-op input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--lima); }
+.lic-op small { display: block; color: var(--muted); font-size: 13px; }
+.lic-nota { color: var(--muted); font-size: 12.5px; margin: 14px 0; }
+.lic-nota a { color: inherit; }
+.lic-erro { color: var(--coral); font-weight: 600; font-size: 14px; margin: 10px 0; }
+.lic-erro:empty { display: none; }
+.lic-form .btn { margin-top: 12px; }
+.lic-faixa { display: flex; align-items: center; gap: 10px; width: calc(100% - 32px); text-align: left; border: 0; border-radius: var(--raio-sm); padding: 12px 14px; margin: 4px 16px 8px; background: var(--ambar-soft); color: var(--text); font-weight: 600; font-size: 14px; }
+.lic-faixa i { color: var(--ambar); font-size: 18px; }
+.lic-resumo { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px; border-radius: var(--raio-sm); background: var(--surface-2); margin-bottom: 12px; }
+.lic-resumo span { color: var(--muted); }
+.lic-escudo { display: grid; place-items: center; width: 44px; height: 44px; margin: 18px auto 0; color: var(--dim); opacity: .55; font-size: 16px; }
+.lic-escudo:hover, .lic-escudo:focus-visible { opacity: 1; color: var(--text); }

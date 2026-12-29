@@ -199,10 +199,15 @@
   const API_S = 'https://sheets.googleapis.com/v4/spreadsheets/';
   const faixa = nome => "'" + String(nome).replace(/'/g, "''") + "'";
 
-  async function acharOuCriarPlanilha() {
+  /** Procura a planilha do Prumo no Drive da pessoa. Devolve '' se ainda não existe. */
+  async function acharPlanilha() {
     const q = encodeURIComponent("appProperties has { key='prumoApp' and value='1' } and trashed=false");
     const lista = await req(API_D + '?q=' + q + '&fields=files(id,name,createdTime)&orderBy=createdTime&spaces=drive');
-    if (lista.files && lista.files.length) return lista.files[0].id;
+    return lista.files && lista.files.length ? lista.files[0].id : '';
+  }
+  async function acharOuCriarPlanilha() {
+    const id = await acharPlanilha();
+    if (id) return id;
     const novo = await req(API_D + '?fields=id', { method: 'POST',
       body: JSON.stringify({ name: NOME_ARQUIVO, mimeType: 'application/vnd.google-apps.spreadsheet', appProperties: { prumoApp: '1' } }) });
     return novo.id;
@@ -325,6 +330,11 @@
         D.email = u.email || '';
         LS.gravar('prumoLojaEmail', D.email);
       } catch (e) { }
+      // Assinatura: confere antes de criar a planilha de quem está chegando agora.
+      if (G.PrumoLicenca) {
+        await G.PrumoLicenca.abrir(async () => !!(LS.ler('prumoLojaPlanilha') || await acharPlanilha()));
+        telaCarregando('Abrindo sua planilha...');
+      }
       Loja.planilhaId = LS.ler('prumoLojaPlanilha') || await acharOuCriarPlanilha();
       LS.gravar('prumoLojaPlanilha', Loja.planilhaId);
       await carregarDados();
@@ -354,11 +364,18 @@
     } catch (e) { telaSemConexao(e.message); }
   }
 
+  // Usados pela assinatura (licenca-loja.js)
+  Loja.acesso = async function () {
+    if (!Loja.token || Date.now() > Loja.expira) await reconectar();
+    return Loja.token;
+  };
+  Loja.tela = tela; Loja.logo = logo; Loja.rodape = rodape; Loja.telaCarregando = telaCarregando;
+
   Loja.sairDoGoogle = async function () {
     const refresh = LS.ler('prumoLojaChave');
     try { if (refresh && temChave()) await chave({ acao: 'revogar', refresh }); } catch (e) { }
     try { if (Loja.token && google.accounts.oauth2.revoke) google.accounts.oauth2.revoke(Loja.token, () => { }); } catch (e) { }
-    ['prumoLojaToken', 'prumoLojaChave', 'prumoLojaEmail', 'prumoLojaPlanilha', 'prumoLojaJaEntrou'].forEach(k => LS.gravar(k, null));
+    ['prumoLojaToken', 'prumoLojaChave', 'prumoLojaEmail', 'prumoLojaPlanilha', 'prumoLojaJaEntrou', 'prumoLojaLicenca'].forEach(k => LS.gravar(k, null));
     try { sessionStorage.clear(); } catch (e) { }
     location.reload();
   };
