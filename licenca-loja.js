@@ -149,6 +149,7 @@
   function faixa() {
     const v = document.getElementById('view');
     if (!v) return;
+    teste();
     let f = document.getElementById('licFaixa'), t = '';
     if (atual) {
       if (!pode()) t = nome() + '. Toque para renovar.';
@@ -157,6 +158,16 @@
     if (!t) { if (f) f.remove(); return; }
     if (!f) { f = document.createElement('button'); f.id = 'licFaixa'; f.type = 'button'; f.className = 'lic-faixa'; f.onclick = folha; v.parentNode.insertBefore(f, v); }
     f.innerHTML = '<i class="bi bi-key"></i><span>' + esc(t) + '</span>';
+  }
+  /* Teste grátis: na tela inicial desde o primeiro dia. Nos últimos 7 dias, a faixa amarela assume em todas as telas. */
+  function teste() {
+    const v = document.getElementById('view'), f = document.getElementById('licTeste');
+    if (f) f.remove();
+    if (P.estado.view !== 'inicio' || !atual || !atual.teste || !atual.validade || !pode() || faltam() <= 7) return;
+    const b = document.createElement('button');
+    b.id = 'licTeste'; b.type = 'button'; b.className = 'lic-faixa lic-teste'; b.onclick = folha;
+    b.innerHTML = '<i class="bi bi-gift"></i><span>Teste grátis: faltam ' + faltam() + ' dias</span><b>Assinar</b>';
+    v.insertBefore(b, v.firstChild);
   }
   function folha() {
     const l = atual, c = l.contato;
@@ -199,6 +210,10 @@
       escudo(el);
     };
   });
+  if (P.views.inicio) {
+    const antes = P.views.inicio.render;
+    P.views.inicio.render = async function (el) { await antes.call(this, el); teste(); };
+  }
   P.on('entrou', faixa);
   let conferido = Date.now();
   document.addEventListener('visibilitychange', () => {
