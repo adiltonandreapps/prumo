@@ -26,3 +26,4 @@
 /* Na tela de entrada, a janela "Instale o Prumo" precisa abrir na frente */
 body:has(#lojaEntrada:not([hidden])) .modal { z-index: 3700; }
 body:has(#lojaEntrada:not([hidden])) .modal-backdrop { z-index: 3600; }
+.nov+.nov{border-top:1px solid var(--line,rgba(127,127,127,.25));margin-top:16px;padding-top:16px}.nov ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:12px}.nov li span{display:block;opacity:.72;font-size:14.5px;margin-top:2px}

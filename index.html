@@ -679,7 +679,7 @@ html, body { overflow-x: clip; }
 
   <script src="vendor/bootstrap.bundle.min.js"></script>
   <script src="vendor/chart.umd.js"></script>
-  <script>window.PRUMO_INFO = {"nome":"Prumo","slogan":"Suas finanças no rumo certo","versao":"1.5.1-loja","autor":{"nome":"Adilton Andre","whatsapp":"5569999772514","whatsappExibir":"(69) 99977-2514","email":"adiltonandre@gmail.com","ano":2026}};</script>
+  <script>window.PRUMO_INFO = {"nome":"Prumo","slogan":"Suas finanças no rumo certo","versao":"2.2","autor":{"nome":"Adilton Andre","whatsapp":"5569999772514","whatsappExibir":"(69) 99977-2514","email":"adiltonandre@gmail.com","ano":2026}};</script>
   <script src="config-loja.js"></script>
   <script src="gas-sheets.js"></script>
   <script src="juntar-loja.js"></script>
@@ -2932,7 +2932,7 @@ Prumo.registrarView({
               <div class="painel-cab"><h3><i class="bi bi-phone"></i> Instalar no celular</h3></div>
               <p class="text-muted mb-2" style="font-size:13.5px">Tenha o Prumo na tela inicial e abra com um toque, como qualquer app.</p>
               <button class="btn btn-prumo mb-3" id="aInstalar"><i class="bi bi-download"></i> Instalar no celular</button>
-              <p class="text-muted mb-0" style="font-size:12.5px">${UI.esc(P.estado.nome)} · Prumo v${UI.esc(a.versao)}</p>
+              <p class="text-muted mb-0" style="font-size:12.5px">${UI.esc(P.estado.nome)} · Prumo v${UI.esc(P.info.versao || a.versao)}</p>
             </section>
 
             <section class="painel">
@@ -3646,5 +3646,6 @@ Prumo.registrarView({
   <script src="pagamento-loja.js"></script>
   <script src="compacto-loja.js"></script>
   <script src="licenca-loja.js"></script>
+  <script src="novidades-loja.js"></script>
 </body>
 </html>
