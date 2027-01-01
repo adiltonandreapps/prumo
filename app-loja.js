@@ -9,6 +9,9 @@
  *  3. Carrega todas as abas para a memória (gas-sheets.js).
  *  4. Executa as ações do app com o mesmo código do servidor e, quando algo
  *     muda, envia as abas alteradas de volta para a planilha.
+ *  5. Sem internet: guarda no aparelho uma cópia da última planilha lida. Se o app
+ *     abrir sem conexão, mostra essa cópia; o que for lançado vai para a planilha
+ *     quando a internet voltar.
  */
 (function (G) {
   'use strict';
@@ -244,6 +247,7 @@
     D.limparMarcas(); esquecerLidos();
     Loja.carregadoEm = Date.now();
     retomarPendentes();
+    Copia.gravar();
     return true;
   }
   const J = G.PrumoJuntar;
@@ -252,6 +256,117 @@
   const linhasDe = n => (n === ABA_CONFIG ? linhasConfig() : J.copiar(D.abas[n]));
   /** Os módulos guardam uma cópia do que leram; depois de trocar os dados, precisam ler de novo. */
   function esquecerLidos() { if (G.Db) G.Db._repos = {}; }
+
+  // ---------------- Cópia para abrir sem internet (só neste aparelho) ----------------
+  // Guarda a planilha como estava na última leitura/salvamento (Loja.base). O que ainda não
+  // foi para a planilha continua em PENDENTES e é aplicado por cima ao abrir.
+  const Copia = {
+    _db: null,
+    abrirDb() {
+      if (this._db) return this._db;
+      this._db = new Promise((ok, falha) => {
+        try {
+          const r = indexedDB.open('prumo-offline', 1);
+          r.onupgradeneeded = () => r.result.createObjectStore('copia');
+          r.onsuccess = () => ok(r.result);
+          r.onerror = () => falha(r.error);
+        } catch (e) { falha(e); }
+      });
+      this._db.catch(() => { this._db = null; });
+      return this._db;
+    },
+    async usar(modo, f) {
+      const db = await this.abrirDb();
+      return new Promise((ok, falha) => {
+        const t = db.transaction('copia', modo), st = t.objectStore('copia'), r = f(st);
+        t.oncomplete = () => ok(r && r.result);
+        t.onerror = () => falha(t.error);
+      });
+    },
+    gravar() {
+      if (!Loja.planilhaId || !Loja.base) return Promise.resolve();
+      const dado = { planilha: Loja.planilhaId, email: D.email || '', url: D.url || '', ordem: D.ordem.slice(),
+        base: Loja.base, ids: Loja.ids || {}, em: Date.now() };
+      return this.usar('readwrite', st => st.put(dado, 'atual')).catch(e => console.info('Cópia sem internet não foi guardada:', e && e.message));
+    },
+    async ler() {
+      try {
+        const c = await this.usar('readonly', st => st.get('atual'));
+        const planilha = LS.ler('prumoLojaPlanilha');
+        return c && c.base && (!planilha || c.planilha === planilha) ? c : null;
+      } catch (e) { return null; }
+    },
+    apagar() { return this.usar('readwrite', st => st.delete('atual')).catch(() => { }); }
+  };
+  Loja.copia = Copia;
+
+  /** Abre o app com a cópia guardada no aparelho. Devolve false se não houver cópia. */
+  async function abrirSemInternet() {
+    const c = await Copia.ler();
+    if (!c) return false;
+    Loja.planilhaId = c.planilha;
+    D.email = D.email || c.email || LS.ler('prumoLojaEmail') || '';
+    D.url = c.url || D.url;
+    D.ordem = c.ordem.filter(n => n !== ABA_CONFIG);
+    D.abas = {};
+    D.ordem.forEach(n => { D.abas[n] = J.copiar(c.base[n] || []); });
+    porConfig(c.base[ABA_CONFIG] || [['chave', 'valor']]);
+    Loja.base = {}; Object.keys(c.base).forEach(n => { Loja.base[n] = J.copiar(c.base[n]); });
+    Loja.ids = c.ids || {};
+    D.limparMarcas(); esquecerLidos();
+    Loja.carregadoEm = 0;
+    Loja.semInternet = c.em || Date.now();
+    if (G.PrumoLicenca && G.PrumoLicenca.semInternet) G.PrumoLicenca.semInternet();
+    retomarPendentes();
+    esconderTela();
+    faixaSemInternet();
+    Loja._resolverPronto();
+    return true;
+  }
+
+  function faixaSemInternet() {
+    let b = document.getElementById('lojaOffline');
+    if (!Loja.semInternet) { if (b) b.remove(); document.body.classList.remove('sem-internet'); return; }
+    if (!b) {
+      b = document.createElement('div'); b.id = 'lojaOffline'; b.className = 'faixa-offline';
+      b.setAttribute('role', 'status');
+      const v = document.getElementById('view');
+      if (v) v.parentNode.insertBefore(b, v); else document.body.appendChild(b);
+    }
+    const d = new Date(Loja.semInternet), dd = n => String(n).padStart(2, '0');
+    const quando = dd(d.getDate()) + '/' + dd(d.getMonth() + 1) + ' às ' + dd(d.getHours()) + ':' + dd(d.getMinutes());
+    b.innerHTML = '<i class="bi bi-wifi-off"></i><span><b>Sem internet.</b> Mostrando seus dados de ' + quando +
+      '. Pode lançar: vai para a planilha quando a internet voltar.</span><button type="button">Tentar</button>';
+    b.querySelector('button').onclick = () => { b.querySelector('button').disabled = true; voltouInternet(true); };
+    document.body.classList.add('sem-internet');
+  }
+
+  /** A internet voltou: renova o acesso, envia o que ficou guardado e lê a planilha de novo. */
+  async function voltouInternet(pedido) {
+    if (!Loja.semInternet || Loja._voltando) return;
+    Loja._voltando = true;
+    try {
+      await Loja.enfileirar(async () => {
+        if (!Loja.token || Date.now() > Loja.expira) await reconectar();
+        if (D.temMudancas()) await salvarEmOrdem();
+        const lido = await carregarDados();
+        if (!lido) throw erroRede();
+      });
+      Loja.semInternet = 0;
+      faixaSemInternet();
+      Copia.gravar();
+      if (G.PrumoLicenca && G.PrumoLicenca.conferir) G.PrumoLicenca.conferir();
+      if (G.Prumo && Prumo.estado.token && !document.querySelector('.modal.show') && Prumo.recarregar) Prumo.recarregar();
+      if (G.UI && Prumo.estado.token) UI.toast('Internet de volta. Tudo em dia com a planilha.');
+    } catch (e) {
+      if (pedido && G.UI) UI.toast(e.reconectar ? e.message : 'Ainda sem internet. Seus dados continuam guardados no aparelho.', 'erro');
+    } finally {
+      Loja._voltando = false;
+      const bt = document.querySelector('#lojaOffline button'); if (bt) bt.disabled = false;
+    }
+  }
+  G.addEventListener('online', () => setTimeout(() => voltouInternet(false), 1500));
+  setInterval(() => { if (Loja.semInternet && navigator.onLine !== false && !document.hidden) voltouInternet(false); }, 30000);
 
   // ---------------- O que ainda não chegou na planilha fica guardado no aparelho ----------------
   const PENDENTES = 'prumoLojaPendentes';
@@ -305,6 +420,7 @@
       });
       esquecerLidos();
       if (!D.temMudancas()) LS.gravar(PENDENTES, null);
+      Copia.gravar();
       Loja._falhou = false;
       avisoSalvar(false);
     } catch (e) {
@@ -331,7 +447,7 @@
 
   function avisoSalvar(erro, msg, rede) {
     let b = document.getElementById('lojaSalvar');
-    if (!erro) { if (b) b.classList.remove('on'); return; }
+    if (!erro || (rede && Loja.semInternet)) { if (b) b.classList.remove('on'); return; }   // sem internet: a faixa do alto já avisa
     if (!b) { b = document.createElement('div'); b.id = 'lojaSalvar'; b.className = 'snack'; document.body.appendChild(b); }
     b.innerHTML = '<span></span><button type="button">Tentar</button>';
     b.firstChild.textContent = rede ? 'Sem internet. Guardado no aparelho.' : 'Ainda não salvei na planilha. ' + (msg || '');
@@ -386,7 +502,8 @@
     }
   }
 
-  function telaSemConexao(msg) {
+  async function telaSemConexao(msg) {
+    if (!Loja._semCopia && await abrirSemInternet()) return;
     const el = tela(logo +
       '<h1 class="lock-titulo">Sem conexão</h1>' +
       '<p class="lock-sub">Não foi possível abrir sua planilha agora. Verifique a internet e tente de novo.</p>' +
@@ -419,12 +536,14 @@
     try { if (Loja.token && google.accounts.oauth2.revoke) google.accounts.oauth2.revoke(Loja.token, () => { }); } catch (e) { }
     ['prumoLojaToken', 'prumoLojaChave', 'prumoLojaEmail', 'prumoLojaPlanilha', 'prumoLojaJaEntrou', 'prumoLojaLicenca', PENDENTES].forEach(k => LS.gravar(k, null));
     try { sessionStorage.clear(); } catch (e) { }
+    await Copia.apagar();
     location.reload();
   };
 
   // Ao voltar para o app depois de um tempo, recarrega a planilha (pode ter mudado em outro aparelho).
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || !Loja.planilhaId) return;
+    if (Loja.semInternet) return voltouInternet(false);
     if (D.temMudancas()) return tentarSalvar();
     if (Date.now() - Loja.carregadoEm > 20000) {
       Loja.enfileirar(() => Promise.race([carregarDados(), espera(30000)])).then(feito => feito && G.Prumo && Prumo.estado.token && !document.querySelector('.modal.show') && Prumo.recarregar && Prumo.recarregar()).catch(() => { });
@@ -470,6 +589,11 @@
     let salvo = null;
     const voltando = LS.ler('prumoLojaJaEntrou') === '1';
     try { salvo = JSON.parse(LS.ler('prumoLojaToken') || 'null'); } catch (e) { }
+    if (navigator.onLine === false && voltando) {             // abriu sem internet: usa a cópia do aparelho
+      if (salvo && salvo.t) { Loja.token = salvo.t; Loja.expira = salvo.e; }
+      telaCarregando('Abrindo...');
+      return abrirSemInternet().then(ok => { if (!ok) telaSemConexao(); });
+    }
     if (salvo && salvo.t && salvo.e > Date.now()) {          // acesso ainda válido
       Loja.token = salvo.t; Loja.expira = salvo.e;
       telaCarregando('Abrindo...');

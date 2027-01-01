@@ -27,3 +27,10 @@
 body:has(#lojaEntrada:not([hidden])) .modal { z-index: 3700; }
 body:has(#lojaEntrada:not([hidden])) .modal-backdrop { z-index: 3600; }
 .nov+.nov{border-top:1px solid var(--line,rgba(127,127,127,.25));margin-top:16px;padding-top:16px}.nov ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:12px}.nov li span{display:block;opacity:.72;font-size:14.5px;margin-top:2px}
+
+/* Sem internet: faixa no alto, com os dados guardados no aparelho */
+.faixa-offline { display: flex; align-items: center; gap: 10px; margin: 4px 16px 8px; padding: 10px 12px 10px 14px; border-radius: var(--raio-sm); background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text); font-size: 13.5px; line-height: 1.35; }
+.faixa-offline > i { font-size: 18px; color: var(--ambar); flex: none; }
+.faixa-offline span { flex: 1; min-width: 0; }
+.faixa-offline button { flex: none; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); border-radius: 10px; padding: 6px 12px; font-weight: 600; font-size: 13px; }
+.faixa-offline button:disabled { opacity: .5; }

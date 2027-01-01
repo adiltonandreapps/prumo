@@ -236,5 +236,9 @@
     conferido = Date.now(); atualizar().catch(() => { });
   });
 
-  G.PrumoLicenca = { abrir, pode, folha };
+  /* Abriu sem internet: usa a última resposta da central guardada no aparelho. */
+  function semInternet() { const g = guardada(); if (g && g.l) aplicar(g.l); }
+  /* A internet voltou: confere de novo, sem atrapalhar se a central não responder. */
+  function conferir() { if (CFG.CENTRAL_URL) atualizar().catch(e => console.info('Assinatura fica para depois:', e.message)); }
+  G.PrumoLicenca = { abrir, pode, folha, semInternet, conferir };
 })(window);
