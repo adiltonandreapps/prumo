@@ -3,7 +3,8 @@
  * © 2026 Adilton Andre · Todos os direitos reservados.
  *
  * 1. Alerta de vencimento: ao abrir o app, se houver conta ou fatura vencendo nos
- *    próximos 3 dias (ou atrasada), aparece uma tela com o que falta pagar.
+ *    próximos dias (ou atrasada), aparece uma tela com o que falta pagar. Quantos dias
+ *    antes: Ajustes > Notificações > "Avisar contas com antecedência" (padrão 3).
  * 2. Relatório do mês: no começo de cada mês, um resumo do mês que passou, com o
  *    que pesou, comparação com o mês anterior e dicas. Também em Ajustes > Relatório do mês.
  *
@@ -16,12 +17,17 @@
   // =====================================================================
   //  Regras (rodam junto com o servidor.js, no aparelho)
   // =====================================================================
-  const DIAS_ALERTA = 3;
+  /** Quantos dias antes avisar: o mesmo ajuste do sino (Ajustes > Notificações). */
+  function diasAlerta() {
+    let n = 3;
+    try { n = Number(Ajustes.obter().diasAviso); } catch (e) { }
+    return isFinite(n) && n >= 0 ? n : 3;
+  }
 
   const Avisos = {
     /** Contas e faturas vencendo até daqui a 3 dias, e as atrasadas. */
     vencendo: function () {
-      const hoje = Util.hoje(), limite = Util.addDias(hoje, DIAS_ALERTA);
+      const hoje = Util.hoje(), limite = Util.addDias(hoje, diasAlerta());
       const contas = Contas.mapa(), lista = [];
       Lancamentos.repo().todos().forEach(function (l) {
         if (l.status !== 'pendente' || l.tipo !== 'despesa' || !l.data || l.data > limite) return;
@@ -127,7 +133,7 @@
 
   if (G.Modulos) G.Modulos.avisos = {
     acoes: {
-      vencendo: function () { return Avisos.vencendo(); },
+      vencendo: function () { return { dias: diasAlerta(), itens: Avisos.vencendo() }; },
       relatorio: function (d) { return Avisos.relatorio(Util.mes((d && d.mes) || Util.mesMais(Util.mesAtual(), -1))); }
     }
   };
@@ -147,14 +153,15 @@
   const quando = it => it.dias < 0 ? (it.dias === -1 ? 'Venceu ontem' : 'Atrasada há ' + (-it.dias) + ' dias')
     : it.dias === 0 ? 'Vence hoje' : it.dias === 1 ? 'Vence amanhã' : 'Vence em ' + it.dias + ' dias';
 
-  function mostrarVencendo(lista, doInicio) {
+  const prazo = n => n === 0 ? 'vencendo hoje' : n === 1 ? 'até amanhã' : 'próximos ' + n + ' dias';
+  function mostrarVencendo(lista, doInicio, dias) {
     const atrasadas = lista.filter(i => i.dias < 0), total = lista.reduce((s, i) => s + i.valor, 0);
     const titulo = atrasadas.length ? (atrasadas.length === lista.length ? 'Contas atrasadas' : 'Contas atrasadas e vencendo') : 'Contas vencendo';
     UI.folha({
       titulo: titulo,
       corpo: '<div class="av-topo' + (atrasadas.length ? ' av-atraso' : '') + '"><i class="bi bi-alarm"></i><div><b>' +
         (lista.length === 1 ? '1 conta precisa da sua atenção' : lista.length + ' contas precisam da sua atenção') +
-        '</b><span>Total de ' + esc(moeda(total)) + ' · próximos ' + DIAS_ALERTA + ' dias</span></div></div>' +
+        '</b><span>Total de ' + esc(moeda(total)) + ' · ' + prazo(dias) + '</span></div></div>' +
         '<ul class="av-lista">' + lista.map((it, i) =>
           '<li class="' + (it.dias < 0 ? 'atraso' : it.dias === 0 ? 'hoje' : '') + '">' +
           '<div class="av-info"><b>' + esc(it.titulo) + '</b><span>' + quando(it) + ' · ' + dataBr(it.data) + '</span></div>' +
@@ -180,11 +187,11 @@
     if (doInicio) P.store.set('avisos_visto', String(Date.now()));
   }
   async function conferirVencendo(doInicio) {
-    const lista = await P.api('avisos.vencendo');
-    if (!doInicio) return lista.length ? mostrarVencendo(lista, false) : UI.toast('Nenhuma conta vencendo nos próximos ' + DIAS_ALERTA + ' dias.');
+    const r = await P.api('avisos.vencendo'), lista = r.itens;
+    if (!doInicio) return lista.length ? mostrarVencendo(lista, false, r.dias) : UI.toast('Nenhuma conta atrasada ou ' + prazo(r.dias) + '.');
     if (!lista.length || P.store.get('avisos_adiado') === P.hoje()) return false;
     if (Date.now() - Number(P.store.get('avisos_visto') || 0) < 3 * 36e5) return false;   // já mostrou há pouco
-    mostrarVencendo(lista, true);
+    mostrarVencendo(lista, true, r.dias);
     return true;
   }
 
@@ -228,11 +235,85 @@
       corpo: '<div class="rel-nav"><button class="btn-icone" data-rel="' + Util.mesMais(r.mes, -1) + '" aria-label="Mês anterior"><i class="bi bi-chevron-left"></i></button>' +
         '<span>' + esc(cap(r.nome)) + ' de ' + r.mes.slice(0, 4) + '</span><button class="btn-icone" data-rel="' + prox + '" aria-label="Próximo mês"' + (podeProx ? '' : ' disabled') + '><i class="bi bi-chevron-right"></i></button></div>' +
         corpoRelatorio(r),
-      rodape: '<button class="btn btn-prumo w-100" data-bs-dismiss="modal">Entendi</button>',
+      rodape: '<div class="d-flex gap-2 w-100">' + (r.lancamentos ? '<button class="btn btn-suave flex-fill" id="relPdf"><i class="bi bi-file-earmark-pdf"></i> Baixar PDF</button>' : '') +
+        '<button class="btn btn-prumo flex-fill" data-bs-dismiss="modal">Entendi</button></div>',
       fechar: doInicio ? marcarVisto : null,
-      aoAbrir: box => box.querySelectorAll('[data-rel]').forEach(b => b.onclick = () => { if (doInicio) marcarVisto(); mostrarRelatorio(b.dataset.rel, false); })
+      aoAbrir: box => {
+        box.querySelectorAll('[data-rel]').forEach(b => b.onclick = () => { if (doInicio) marcarVisto(); mostrarRelatorio(b.dataset.rel, false); });
+        const pdf = box.querySelector('#relPdf');
+        if (pdf) pdf.onclick = () => UI.acao ? UI.acao(pdf, () => baixarPdf(r)) : baixarPdf(r).catch(e => UI.toast(e.message, 'erro'));
+      }
     });
   }
+  // ---------- Relatório em PDF (para guardar ou mandar) ----------
+  function carregar(src, pronto) {
+    if (pronto()) return Promise.resolve();
+    return new Promise((ok, falha) => {
+      const s = document.createElement('script'); s.src = src;
+      s.onload = ok; s.onerror = () => falha(new Error('Não consegui gerar o PDF agora. Tente de novo.'));
+      document.head.appendChild(s);
+    });
+  }
+  async function baixarPdf(r) {
+    await carregar('vendor/jspdf.umd.min.js', () => G.jspdf);
+    await carregar('vendor/jspdf.plugin.autotable.min.js', () => G.jspdf && G.jspdf.jsPDF.API.autoTable);
+    const doc = new G.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, M = 14, ESC = [11, 16, 14], LIMA = [200, 240, 49], VERDE = [22, 130, 80], VERM = [200, 50, 50], CINZA = [110, 116, 108];
+    const a = (G.PRUMO_INFO || {}).autor || {}, titulo = cap(r.nome) + ' de ' + r.mes.slice(0, 4);
+    const rs = v => (v < 0 ? '- ' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    doc.setFillColor(...ESC); doc.rect(0, 0, W, 30, 'F'); doc.setFillColor(...LIMA); doc.rect(0, 30, W, 1.2, 'F');
+    doc.setDrawColor(...LIMA); doc.setLineWidth(0.8); doc.line(M + 3, 8, M + 3, 15);
+    doc.setFillColor(...LIMA); doc.triangle(M + 3, 14.5, M + 6.5, 18.5, M - 0.5, 18.5, 'F'); doc.triangle(M + 3, 22.5, M + 6.5, 18.5, M - 0.5, 18.5, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Prumo', M + 10, 17);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(200, 205, 195); doc.text('Suas finanças no rumo certo', M + 10, 22.5);
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('Relatório do mês', W - M, 15, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text(titulo, W - M, 21.5, { align: 'right' });
+    let y = 40;
+    const cw = (W - 2 * M - 8) / 3;
+    [['Entrou', r.receitas, VERDE], ['Saiu', r.despesas, VERM], [r.sobra >= 0 ? 'Sobrou' : 'Faltou', Math.abs(r.sobra), r.sobra >= 0 ? VERDE : VERM]].forEach(([t, v, cor], i) => {
+      const x = M + i * (cw + 4);
+      doc.setFillColor(246, 247, 241); doc.setDrawColor(226, 229, 218); doc.setLineWidth(0.2); doc.roundedRect(x, y, cw, 17, 2, 2, 'FD');
+      doc.setFillColor(...cor); doc.rect(x, y + 2, 1.2, 13, 'F');
+      doc.setFontSize(8); doc.setTextColor(...CINZA); doc.text(t, x + 5, y + 6.5);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.setTextColor(...cor); doc.text(rs(v), x + 5, y + 13); doc.setFont('helvetica', 'normal');
+    });
+    y += 24;
+    doc.setFontSize(9.5); doc.setTextColor(...ESC);
+    const linhaComp = r.despesasAnt ? 'Comparado a ' + r.nomeAnt + ', você gastou ' + (Math.abs(r.despesas - r.despesasAnt) < 1 ? 'o mesmo' : rs(Math.abs(r.despesas - r.despesasAnt)) + (r.despesas > r.despesasAnt ? ' a mais' : ' a menos')) + '.' : '';
+    const linhaSaude = r.saude ? 'Saúde financeira: ' + r.saude.score + ' de 100 (' + r.saude.nivel + ').' : '';
+    [linhaComp, linhaSaude].filter(Boolean).forEach(t => { doc.text(t, M, y); y += 5.5; });
+    const secao = t => { y += 4; if (y > 260) { doc.addPage(); y = 20; } doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...ESC); doc.text(t, M, y); doc.setFont('helvetica', 'normal'); y += 3; };
+    const tabela = (head, body, col) => {
+      doc.autoTable({ startY: y, margin: { left: M, right: M, bottom: 16 }, head: [head], body: body,
+        styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 2, textColor: [30, 34, 30], lineColor: [230, 232, 224], lineWidth: 0.1, overflow: 'linebreak' },
+        headStyles: { fillColor: ESC, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [248, 249, 245] }, columnStyles: col || {} });
+      y = doc.lastAutoTable.finalY + 4;
+    };
+    if (r.dicas.length) { secao('O que cuidar'); tabela(['Ponto', 'O que fazer'], r.dicas.map(d => [d.titulo, d.texto]), { 0: { cellWidth: 52, fontStyle: 'bold' } }); }
+    if (r.categorias.length) {
+      secao('Onde foi o dinheiro');
+      tabela(['Categoria', 'Valor', '% do mês', r.nomeAnt], r.categorias.map(c => [c.nome, rs(c.valor), c.pct + '%', c.antes ? rs(c.antes) : '-']),
+        { 1: { halign: 'right' }, 2: { halign: 'right', cellWidth: 22 }, 3: { halign: 'right', cellWidth: 32 } });
+    }
+    if (r.maiores.length) { secao('Maiores gastos'); tabela(['Data', 'Descrição', 'Categoria', 'Valor'], r.maiores.map(m => [m.data.split('-').reverse().join('/'), m.descricao, m.categoria, rs(m.valor)]), { 0: { cellWidth: 22 }, 3: { halign: 'right', fontStyle: 'bold' } }); }
+    if (r.aPagarAgora > 0) { y += 2; doc.setFontSize(9.5); doc.setTextColor(...ESC); doc.text(cap(r.nomeAtual) + ' já tem ' + rs(r.aPagarAgora) + ' a pagar em contas, parcelas e faturas lançadas.', M, y, { maxWidth: W - 2 * M }); }
+    const n = doc.getNumberOfPages(), agora = new Date(), dd = x => String(x).padStart(2, '0');
+    for (let i = 1; i <= n; i++) {
+      doc.setPage(i); doc.setDrawColor(226, 229, 218); doc.line(M, 285, W - M, 285); doc.setFontSize(7.5); doc.setTextColor(...CINZA);
+      doc.text('Prumo · desenvolvido por ' + (a.nome || '') + (a.whatsappExibir ? ' · WhatsApp ' + a.whatsappExibir : '') + ' · gerado em ' + dd(agora.getDate()) + '/' + dd(agora.getMonth() + 1) + '/' + agora.getFullYear(), M, 290);
+      doc.text('Página ' + i + ' de ' + n, W - M, 290, { align: 'right' });
+    }
+    const arq = new File([doc.output('blob')], 'prumo-relatorio_' + r.mes + '.pdf', { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [arq] }) && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ files: [arq], title: arq.name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const url = URL.createObjectURL(arq), el = document.createElement('a');
+    el.href = url; el.download = arq.name; el.rel = 'noopener';
+    document.body.appendChild(el); el.click(); el.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    UI.toast('Arquivo baixado: ' + arq.name);
+  }
+
   function marcarVisto() {
     const mes = Util.mesMais(P.hoje().slice(0, 7), -1);
     if (D.props[CHAVE_REL] === mes) return;
@@ -276,7 +357,7 @@
       if (!linha || el.querySelector('#ajRelatorio')) return;
       linha.insertAdjacentHTML('beforebegin',
         '<div class="ajuste"><div><b>Relatório do mês</b><small>Como foi o mês passado e o que cuidar</small></div><button class="btn btn-suave" id="ajRelatorio"><i class="bi bi-bar-chart-line"></i> Ver</button></div>' +
-        '<div class="ajuste"><div><b>Contas vencendo</b><small>O que vence nos próximos ' + DIAS_ALERTA + ' dias</small></div><button class="btn btn-suave" id="ajVencendo"><i class="bi bi-alarm"></i> Ver</button></div>');
+        '<div class="ajuste"><div><b>Contas vencendo</b><small>Atrasadas e as que vencem logo</small></div><button class="btn btn-suave" id="ajVencendo"><i class="bi bi-alarm"></i> Ver</button></div>');
       el.querySelector('#ajRelatorio').onclick = () => mostrarRelatorio(Util.mesMais(P.hoje().slice(0, 7), -1), false);
       el.querySelector('#ajVencendo').onclick = () => conferirVencendo(false).catch(e => UI.toast(e.message, 'erro'));
     };

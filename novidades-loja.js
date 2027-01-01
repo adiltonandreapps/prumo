@@ -11,8 +11,8 @@
   const LISTA = [
     { versao: '2.3', data: '2027-01-01', itens: [
       { t: 'Abre sem internet', d: 'Caiu a internet? O Prumo abre com seus dados guardados no aparelho. Pode lançar normalmente: tudo vai para a planilha quando a internet voltar.' },
-      { t: 'Aviso de contas vencendo', d: 'Ao abrir o app, aparece uma tela com as contas e faturas que vencem nos próximos 3 dias ou que já atrasaram, com o botão para pagar.' },
-      { t: 'Relatório do mês', d: 'Todo começo de mês, um resumo do mês que passou: quanto entrou e saiu, onde foi o dinheiro e dicas do que cuidar. Também em Ajustes.' }
+      { t: 'Aviso de contas vencendo', d: 'Ao abrir o app, aparece uma tela com as contas e faturas que vencem logo ou que já atrasaram, com o botão para pagar. Quantos dias antes avisar você escolhe em Ajustes (o padrão é 3).' },
+      { t: 'Relatório do mês', d: 'Todo começo de mês, um resumo do mês que passou: quanto entrou e saiu, onde foi o dinheiro e dicas do que cuidar. Dá para baixar em PDF. Também em Ajustes.' }
     ] },
     { versao: '2.2', data: '2026-12-30', itens: [
       { t: 'Aviso de novidades', d: 'Quando o Prumo mudar, você vê aqui o que mudou, uma vez só. Para ler de novo, abra Ajustes e toque em Novidades.' }
