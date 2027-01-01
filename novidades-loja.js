@@ -9,6 +9,9 @@
 (function (G) {
   'use strict';
   const LISTA = [
+    { versao: '2.4', data: '2027-01-01', itens: [
+      { t: 'Lançar pela nota fiscal', d: 'No Novo lançamento, toque em Ler nota fiscal e aponte a câmera para o QR Code do cupom. O Prumo preenche o nome da loja, a categoria e a data. Quando a nota traz o valor, ele também vem; se não, é só digitar. Também dá para usar uma foto da nota.' }
+    ] },
     { versao: '2.3', data: '2027-01-01', itens: [
       { t: 'Abre sem internet', d: 'Caiu a internet? O Prumo abre com seus dados guardados no aparelho. Pode lançar normalmente: tudo vai para a planilha quando a internet voltar.' },
       { t: 'Aviso de contas vencendo', d: 'Ao abrir o app, aparece uma tela com as contas e faturas que vencem logo ou que já atrasaram, com o botão para pagar. Quantos dias antes avisar você escolhe em Ajustes (o padrão é 3).' },
